@@ -19,7 +19,7 @@
   font-display: swap;
 }
 
-.page.athlete-home {
+.training-portal {
   --dashboard-bg: #090a0c;
   --dashboard-surface: #15171b;
   --dashboard-border: #292c32;
@@ -28,33 +28,36 @@
   --dashboard-lime: #d6ff4d;
   --dashboard-cyan: #59e7ff;
   --dashboard-radius: 24px;
-  padding: 0 28px 28px;
   background: var(--dashboard-bg) !important;
   color: var(--dashboard-text);
-  font-family: Lato, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Lato, -apple-system, BlinkMacSystemFont, sans-serif !important;
   color-scheme: dark;
 }
 
-.athlete-home button {
+.page.training-portal {
+  padding: 0 28px 28px;
+}
+
+.training-portal :is(button, input, select, textarea) {
   font-family: inherit !important;
 }
 
-.athlete-home :is(button, a, summary):focus-visible {
+.training-portal :is(button, a, summary):focus-visible {
   outline: 2px solid var(--dashboard-cyan);
   outline-offset: 3px;
 }
 
-.athlete-home > .glow {
+.training-portal > .glow {
   display: none;
 }
 
-.athlete-home > .layout {
+.training-portal > .layout {
   max-width: 1536px;
   grid-template-columns: 228px minmax(0, 1fr);
   gap: clamp(24px, 3.1vw, 48px);
 }
 
-.athlete-home .sidebar {
+.training-portal .sidebar {
   min-height: calc(100vh - 56px);
   height: fit-content;
   margin-top: 28px;
@@ -66,7 +69,7 @@
   backdrop-filter: none;
 }
 
-.athlete-home .sidebar .brand-logo-only {
+.training-portal .sidebar .brand-logo-only {
   position: relative;
   width: 176px !important;
   height: 62px !important;
@@ -74,7 +77,7 @@
   overflow: hidden !important;
 }
 
-.athlete-home .sidebar .brand-logo-image {
+.training-portal .sidebar .brand-logo-image {
   position: absolute;
   top: 0;
   left: 0;
@@ -83,7 +86,7 @@
   transform: translate(-24px, -42px) !important;
 }
 
-.athlete-home .sidebar .profile-card {
+.training-portal .sidebar .profile-card {
   margin: 0;
   gap: 5px;
   padding: 12px;
@@ -92,17 +95,17 @@
   background: var(--dashboard-surface);
 }
 
-.athlete-home .profile-card strong {
+.training-portal .profile-card strong {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
 
-.athlete-home .profile-card span {
+.training-portal .profile-card span {
   color: var(--dashboard-muted);
   font-size: 12px;
 }
 
-.athlete-home .profile-card em {
+.training-portal .profile-card em {
   margin: 4px 0 0;
   padding: 4px 8px;
   background: #252d30;
@@ -110,13 +113,13 @@
   font-size: 11px;
 }
 
-.athlete-home .nav {
+.training-portal .nav {
   gap: 5px;
   margin-top: 20px;
 }
 
-.athlete-home .nav-button,
-.athlete-home .logout-button {
+.training-portal .nav-button,
+.training-portal .logout-button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -131,34 +134,34 @@
   text-align: left;
 }
 
-.athlete-home .nav-button.active {
+.training-portal .nav-button.active {
   border-color: #3d4628;
   background: #23291a;
   color: var(--dashboard-lime);
 }
 
-.athlete-home .nav-button:hover,
-.athlete-home .logout-button:hover {
+.training-portal .nav-button:hover,
+.training-portal .logout-button:hover {
   background: #1e2025;
   color: var(--dashboard-text);
 }
 
-.athlete-home .nav-button.active:hover {
+.training-portal .nav-button.active:hover {
   color: var(--dashboard-lime);
 }
 
-.athlete-home .sidebar .support-notice {
+.training-portal .sidebar .support-notice {
   margin: auto 0 7px;
   padding: 20px 10px 8px;
   border: 0;
   background: transparent;
 }
 
-.athlete-home .sidebar .support-notice a {
+.training-portal .sidebar .support-notice a {
   color: var(--dashboard-cyan);
 }
 
-.athlete-home .main {
+.training-portal .main {
   min-width: 0;
   padding-top: clamp(29px, 4vw, 58px);
 }
@@ -542,36 +545,36 @@
   margin: 9px 0 12px;
 }
 
-.dashboard-mobile-support {
+.portal-mobile-support {
   display: none;
 }
 
-.athlete-home .modal {
+.training-portal .modal {
   background: var(--dashboard-surface) !important;
 }
 
 @media (min-width: 921px) and (max-width: 1120px) {
-  .athlete-home > .layout {
+  .training-portal > .layout {
     grid-template-columns: 192px minmax(0, 1fr);
     gap: 20px;
   }
 
-  .athlete-home .sidebar .brand-logo-only {
+  .training-portal .sidebar .brand-logo-only {
     width: 155px !important;
   }
 
-  .athlete-home .sidebar .brand-logo-image {
+  .training-portal .sidebar .brand-logo-image {
     width: 199px !important;
     transform: translate(-21px, -35px) !important;
   }
 }
 
 @media (max-width: 920px) {
-  .page.athlete-home {
+  .page.portal-authenticated {
     padding: 0 18px calc(96px + env(safe-area-inset-bottom)) !important;
   }
 
-  .athlete-home .sidebar {
+  .training-portal .sidebar {
     position: relative !important;
     min-height: 0 !important;
     height: auto !important;
@@ -586,7 +589,7 @@
     -webkit-backdrop-filter: none !important;
   }
 
-  .athlete-home .sidebar > div:first-child {
+  .training-portal .sidebar > div:first-child {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -594,18 +597,18 @@
     gap: 10px;
   }
 
-  .athlete-home .sidebar .brand-logo-only {
+  .training-portal .sidebar .brand-logo-only {
     width: 145px !important;
     height: 54px !important;
     margin: 0 !important;
   }
 
-  .athlete-home .sidebar .brand-logo-image {
+  .training-portal .sidebar .brand-logo-image {
     width: 193px !important;
     transform: translate(-21px, -37px) !important;
   }
 
-  .athlete-home .sidebar .profile-card {
+  .training-portal .sidebar .profile-card {
     display: block !important;
     position: static !important;
     width: auto !important;
@@ -614,12 +617,12 @@
     background: none !important;
   }
 
-  .athlete-home .sidebar .profile-card :is(strong, span, em),
-  .athlete-home .sidebar .support-notice {
+  .training-portal .sidebar .profile-card :is(strong, span, em),
+  .training-portal .sidebar .support-notice {
     display: none !important;
   }
 
-  .athlete-home .sidebar .mobile-logout-inline {
+  .training-portal .sidebar .mobile-logout-inline {
     position: static !important;
     display: grid !important;
     place-items: center;
@@ -634,7 +637,7 @@
     color: var(--dashboard-muted) !important;
   }
 
-  .athlete-home .main {
+  .training-portal .main {
     padding-top: 4px;
   }
 
@@ -642,11 +645,11 @@
     gap: 20px;
   }
 
-  .dashboard-mobile-support {
+  .portal-mobile-support {
     display: block;
   }
 
-  .athlete-home .mobile-nav {
+  .training-portal .mobile-nav {
     grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     gap: 2px !important;
     left: max(8px, env(safe-area-inset-left)) !important;
@@ -663,7 +666,7 @@
     backdrop-filter: blur(18px);
   }
 
-  .athlete-home .mobile-nav button {
+  .training-portal .mobile-nav button {
     position: static !important;
     display: flex !important;
     flex-direction: column;
@@ -683,18 +686,18 @@
     cursor: pointer;
   }
 
-  .athlete-home .mobile-nav button::before {
+  .training-portal .mobile-nav button::before {
     display: none !important;
   }
 
-  .athlete-home .mobile-nav button.active {
+  .training-portal .mobile-nav button.active {
     background: #2b3320 !important;
     color: var(--dashboard-lime) !important;
   }
 }
 
 @media (max-width: 620px) {
-  .page.athlete-home {
+  .page.portal-authenticated {
     padding-inline: 14px !important;
   }
 

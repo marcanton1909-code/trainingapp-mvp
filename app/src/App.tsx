@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { GoogleSignIn, type SignupTrial } from "./GoogleSignIn";
 import { DashboardIcon, type DashboardIconName } from "./DashboardIcon";
 import "./AthleteDashboard.css";
+import "./PortalViews.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://trainingapp-api.marco-cruz.workers.dev";
 
@@ -25,8 +26,10 @@ type TabMode =
   | "login"
   | "register";
 
+type AthleteTab = Exclude<TabMode, "login" | "register">;
+
 const ATHLETE_NAV_ITEMS: ReadonlyArray<{
-  tab: TabMode;
+  tab: AthleteTab;
   label: string;
   mobileLabel?: string;
   icon: DashboardIconName;
@@ -1614,6 +1617,18 @@ export default function App() {
     }
   }, [authUser?.id, trialExpired, activeTab]);
 
+  function goToAthleteTab(tab: AthleteTab) {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function goToOnboardingStep(step: number) {
+    setOnboardingStep(step);
+    window.requestAnimationFrame(() => {
+      document.getElementById("onboarding-steps")?.scrollIntoView({ block: "start" });
+    });
+  }
+
   function goToAuthTab(tab: "login" | "register") {
     setActiveTab(tab);
 
@@ -1871,7 +1886,7 @@ async function fetchPlanSilently() {
             }
 
             setResult(`Membresía ${label} activada correctamente.`);
-            setActiveTab("home");
+            goToAthleteTab("home");
           } catch (error) {
             setResult(
               error instanceof Error
@@ -1892,13 +1907,13 @@ async function fetchPlanSilently() {
     setAuthToken(token);
     await refreshMe(token);
     if (trial?.status === "active") {
-      setActiveTab("onboarding");
+      goToAthleteTab("onboarding");
       setResult(`Prueba Performance activa por ${trial.duration_days || 14} días. Completa tu perfil para generar tu plan.`);
     } else if (trial) {
-      setActiveTab("membership");
+      goToAthleteTab("membership");
       setResult("Cuenta creada. La promoción de prueba no está disponible para este dispositivo o ya agotó sus cupos.");
     } else {
-      setActiveTab("home");
+      goToAthleteTab("home");
       setResult("Sesión iniciada correctamente.");
     }
   }
@@ -1985,6 +2000,7 @@ async function fetchPlanSilently() {
       setWeeks([]);
       setMetrics(null);
       setActiveTab("login");
+      window.scrollTo({ top: 0, behavior: "instant" });
       setResult("Sesión cerrada.");
     }
   }
@@ -2061,7 +2077,7 @@ async function fetchPlanSilently() {
 
       await fetchPlanSilently();
 
-      setActiveTab("plan");
+      goToAthleteTab("plan");
 
       setResult(
         `Objetivo actualizado. Tu plan continúa en la semana ${
@@ -2079,7 +2095,7 @@ async function fetchPlanSilently() {
       return true;
     }
 
-    setActiveTab("membership");
+    goToAthleteTab("membership");
 
     setResult(
       "Perfil guardado. Activa una membresía para generar tu plan."
@@ -2126,24 +2142,24 @@ async function fetchPlanSilently() {
 
     if (!authUser || !authToken) return;
     if (onboardingStep !== 3) {
-      setOnboardingStep((step) => Math.min(3, step + 1));
+      goToOnboardingStep(Math.min(3, onboardingStep + 1));
       return;
     }
     if (onboardingContext.preferredLongRunDay &&
         !form.preferredTrainingDays.includes(onboardingContext.preferredLongRunDay)) {
       setResult("Selecciona el día de tirada larga entre tus días de entrenamiento.");
-      setOnboardingStep(1);
+      goToOnboardingStep(1);
       return;
     }
     const pbHasInput = Object.values(pbTimeParts).some((part) => part !== "");
     if (pbHasInput && pbPartsToMinutes(pbTimeParts) === null) {
       setResult("Comprueba tu marca: horas de 0 a 25, minutos y segundos de 0 a 59.");
-      setOnboardingStep(2);
+      goToOnboardingStep(2);
       return;
     }
     if (pbHasInput && !onboardingContext.recentPbDistance) {
       setResult("Selecciona la distancia de tu marca personal o deja el tiempo vacío.");
-      setOnboardingStep(2);
+      goToOnboardingStep(2);
       return;
     }
     setLoading(true);
@@ -2714,9 +2730,30 @@ async function fetchPlanSilently() {
     }
   }
 
+  useEffect(() => {
+    if (!feasibilityPreview && !selectedSession) return;
+
+    const previousFocus = document.activeElement;
+    const dialog = document.querySelector<HTMLElement>(".portal-dialog");
+    dialog?.focus({ preventScroll: true });
+
+    return () => {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [feasibilityPreview, selectedSession]);
+
+  function closeFeasibilityPreview() {
+    if (loading) return;
+
+    setFeasibilityPreview(null);
+    setPendingGoalPayload(null);
+  }
+
   if (authLoading) {
     return (
-      <div className="loading-screen">
+      <div className="training-portal loading-screen">
         <style>{styles}</style>
         <div className="loading-card">
           <BrandMark />
@@ -2726,35 +2763,29 @@ async function fetchPlanSilently() {
     );
   }
 
-  const isAthleteHome = Boolean(authUser) && activeTab === "home";
-
   return (
-    <div className={isAthleteHome ? "page athlete-home" : "page"}>
+    <div className={`page training-portal ${authUser ? "portal-authenticated" : "portal-public"}`}>
       <style>{styles}</style>
-
-      <div className="glow glow-one" />
-      <div className="glow glow-two" />
 
       <div className={authUser ? "layout" : "public-layout"}>
         {authUser && (
           <aside className="sidebar">
             <div>
               <BrandMark />
-              <div className="brand-subtitle">Running Intelligence</div>
 
               <div className="profile-card">
                 <strong>{authUser.name}</strong>
                 <span>{authUser.email}</span>
                 <em>{getPlanLabel(planCode)}</em>
                 <button className="mobile-logout-inline" onClick={handleLogout} aria-label="Cerrar sesión">
-                  {isAthleteHome ? <DashboardIcon name="logout" /> : "Cerrar sesión"}
+                  <DashboardIcon name="logout" />
                 </button>
               </div>
 
               <nav className="nav" aria-label="Navegación principal">
                 {ATHLETE_NAV_ITEMS.map(({ tab, label, icon }) => (
-                  <NavButton key={tab} active={activeTab === tab} onClick={() => setActiveTab(tab)}>
-                    {isAthleteHome && <DashboardIcon name={icon} />}
+                  <NavButton key={tab} active={activeTab === tab} onClick={() => goToAthleteTab(tab)}>
+                    <DashboardIcon name={icon} />
                     {label}
                   </NavButton>
                 ))}
@@ -2764,7 +2795,7 @@ async function fetchPlanSilently() {
             <SupportNotice compact />
 
             <button className="logout-button" onClick={handleLogout}>
-              {isAthleteHome && <DashboardIcon name="logout" />}
+              <DashboardIcon name="logout" />
               Cerrar sesión
             </button>
           </aside>
@@ -2773,17 +2804,20 @@ async function fetchPlanSilently() {
         <main className="main">
           {!authUser && (
             <PublicLandingIntro
-  onLogin={() => goToAuthTab("login")}
-  onCreateAccount={() => goToAuthTab("register")}
-/>
+              onLogin={() => goToAuthTab("login")}
+              onCreateAccount={() => goToAuthTab("register")}
+            />
           )}
 
           {!authUser && activeTab === "login" && (
             <AuthCard
               anchorRef={authSectionRef}
               title="Iniciar sesión"
-              subtitle="Entra para consultar tu plan, membresía, Strava y métricas."
+              subtitle="Consulta tu plan, tus métricas y tu membresía."
             >
+              {!loginLoading && (
+                <GoogleSignIn apiUrl={API_URL} getDeviceId={getOrCreateTrialDeviceId} onLogin={finishLogin} />
+              )}
               <form className="form" onSubmit={handleLogin}>
                 <Field label="Correo">
                   <input
@@ -2824,9 +2858,6 @@ async function fetchPlanSilently() {
                   Crear cuenta
                 </button>
               </form>
-              {!loginLoading && (
-                <GoogleSignIn apiUrl={API_URL} getDeviceId={getOrCreateTrialDeviceId} onLogin={finishLogin} />
-              )}
             </AuthCard>
           )}
 
@@ -2905,14 +2936,21 @@ async function fetchPlanSilently() {
             </AuthCard>
           )}
 
-          {authUser && isAthleteHome && (
+          {!authUser && (
+            <>
+              {result && <div className="notice portal-result" role="status">{result}</div>}
+              <PublicPlans onCreateAccount={() => goToAuthTab("register")} />
+            </>
+          )}
+
+          {authUser && activeTab === "home" && (
             <div className="athlete-dashboard">
               <header className="dashboard-header">
                 <div>
                   <p className="dashboard-label">Tu entrenamiento</p>
                   <h1>Hola, {authUser.name.trim().split(/\s+/)[0] || "atleta"}</h1>
                 </div>
-                <button className="dashboard-secondary" onClick={() => setActiveTab("plan")}>
+                <button className="dashboard-secondary" onClick={() => goToAthleteTab("plan")}>
                   <DashboardIcon name="calendar" />
                   Ver mi plan
                 </button>
@@ -2947,7 +2985,7 @@ async function fetchPlanSilently() {
                       className="dashboard-primary"
                       onClick={() => highlightedSession
                         ? setSelectedSession(highlightedSession)
-                        : setActiveTab("onboarding")}
+                        : goToAthleteTab("onboarding")}
                     >
                       {highlightedSession ? "Ver sesión" : "Perfil de corredor"}
                       <DashboardIcon name="arrow" />
@@ -2990,7 +3028,7 @@ async function fetchPlanSilently() {
               <section className="dashboard-summary" aria-labelledby="dashboard-summary">
                 <div className="dashboard-section-heading">
                   <h2 id="dashboard-summary">Resumen de entrenamiento</h2>
-                  <button className="dashboard-link" onClick={() => setActiveTab("metrics")}>
+                  <button className="dashboard-link" onClick={() => goToAthleteTab("metrics")}>
                     Ver métricas <DashboardIcon name="chevron" />
                   </button>
                 </div>
@@ -3028,7 +3066,7 @@ async function fetchPlanSilently() {
                 <section className="dashboard-panel dashboard-sessions" aria-labelledby="dashboard-sessions">
                   <div className="dashboard-section-heading">
                     <h2 id="dashboard-sessions">Sesiones de la semana</h2>
-                    <button className="dashboard-link" onClick={() => setActiveTab("plan")}>
+                    <button className="dashboard-link" onClick={() => goToAthleteTab("plan")}>
                       Ver semana <DashboardIcon name="chevron" />
                     </button>
                   </div>
@@ -3073,7 +3111,7 @@ async function fetchPlanSilently() {
                   {!canConnectStrava && (
                     <button
                       className="ghost-button"
-                      onClick={() => setActiveTab("membership")}
+                      onClick={() => goToAthleteTab("membership")}
                     >
                       Actualizar plan
                     </button>
@@ -3101,14 +3139,13 @@ async function fetchPlanSilently() {
                 </section>
               )}
 
-              <div className="dashboard-mobile-support"><SupportNotice compact /></div>
             </div>
           )}
 
           {authUser && activeTab === "onboarding" && (
-            <section className="card">
+            <section className="card portal-view portal-onboarding">
               <Header
-                badge="Perfil de corredor"
+                icon="runner"
                 title="Configura tu perfil de corredor"
                 subtitle={
                   planCode === "starter"
@@ -3117,17 +3154,23 @@ async function fetchPlanSilently() {
                 }
               />
 
-              <form className="form" onSubmit={handleOnboarding}>
-                <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:18}} aria-label="Progreso de configuración">
-                  {["1 · Objetivo", "2 · Tu base", "3 · Tu rutina"].map((label, index) => (
-                    <button type="button" key={label} onClick={() => setOnboardingStep(index+1)}
-                      className={onboardingStep === index+1 ? "primary-button" : "ghost-button"}
-                      style={{padding:"9px 14px",fontSize:13}}
-                      aria-current={onboardingStep === index+1 ? "step" : undefined}>{label}</button>
-                  ))}
-                </div>
+              <form className="form onboarding-form" onSubmit={handleOnboarding}>
+                <ol id="onboarding-steps" className="onboarding-steps" aria-label="Progreso de configuración">
+                  {["Objetivo", "Tu base", "Tu rutina"].map((label, index) => {
+                    const step = index + 1;
+                    return (
+                      <li key={label}>
+                        <button type="button" onClick={() => goToOnboardingStep(step)}
+                          aria-current={onboardingStep === step ? "step" : undefined}>
+                          <span aria-hidden="true">{step}</span> {label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
 
-                <div style={{display: onboardingStep === 1 ? "block" : "none"}}>
+                <section className="onboarding-panel" hidden={onboardingStep !== 1}>
+                  <h2>Tu objetivo de carrera</h2>
                   <div className="two-col">
                     <Field label="Nombre"><input value={authUser.name} disabled /></Field>
                     <Field label="Correo"><input value={authUser.email} disabled /></Field>
@@ -3169,6 +3212,7 @@ async function fetchPlanSilently() {
                       const full = form.preferredTrainingDays.length >= form.daysPerWeek;
                       return <button key={day} type="button"
                         className={selected ? "training-day-pill active":"training-day-pill"}
+                        aria-pressed={selected}
                         disabled={!selected && full}
                         onClick={()=>setForm((p)=>({...p, preferredTrainingDays: selected
                           ? p.preferredTrainingDays.filter((item)=>item!==day)
@@ -3188,9 +3232,10 @@ async function fetchPlanSilently() {
                         placeholder="Ej. Medio Maratón Monterrey" />
                     </Field>
                   </div>
-                </div>
+                </section>
 
-                <div style={{display: onboardingStep === 2 ? "block" : "none"}}>
+                <section className="onboarding-panel" hidden={onboardingStep !== 2}>
+                  <h2>Tu punto de partida</h2>
                   <p style={{opacity:0.85,marginTop:0}}>La información es declarada por ti. Cuando conectes actividades, usaremos primero los registros reales.</p>
                   <div className="two-col">
                     <Field label="Nivel percibido">
@@ -3258,9 +3303,10 @@ async function fetchPlanSilently() {
                       <small>Ej. 01:45:30 (21K) · 04:12:15 (42K). Los campos vacíos equivalen a 00.</small>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div style={{display: onboardingStep === 3 ? "block" : "none"}}>
+                <section className="onboarding-panel" hidden={onboardingStep !== 3}>
+                  <h2>Tu rutina de entrenamiento</h2>
                   <p style={{opacity:0.85,marginTop:0}}>Un par de detalles para acomodar mejor tu entrenamiento.</p>
                   <div className="two-col">
                     <Field label="Tiempo máximo habitual por sesión (min)">
@@ -3304,11 +3350,11 @@ async function fetchPlanSilently() {
                       onChange={(e)=>setOnboardingContext((p)=>({...p,trainingNotes:e.target.value}))}/>
                   </Field>
                   <small>Los datos declarados ayudan a personalizar. Nunca sustituyen las actividades efectivamente completadas para validar objetivos.</small>
-                </div>
+                </section>
 
-                <div className="button-row" style={{marginTop:20}}>
+                <div className="button-row onboarding-actions">
                   {onboardingStep > 1 && <button type="button" className="ghost-button"
-                    onClick={()=>setOnboardingStep((step)=>step-1)}>Anterior</button>}
+                    onClick={() => goToOnboardingStep(onboardingStep - 1)}>Anterior</button>}
                   {onboardingStep < 3 ?
                     <button type="button" className="primary-button" onClick={()=>{
                       if (onboardingStep===1 && !form.preferredTrainingDays.includes(onboardingContext.preferredLongRunDay) && onboardingContext.preferredLongRunDay) {
@@ -3326,7 +3372,8 @@ async function fetchPlanSilently() {
                           setResult("Selecciona la distancia de esa marca o borra el tiempo.");return;
                         }
                       }
-                      setResult("");setOnboardingStep((step)=>step+1);
+                      setResult("");
+                      goToOnboardingStep(onboardingStep + 1);
                     }}>Continuar</button>
                   : <button type="submit" className="primary-button" disabled={loading}>
                       {feasibilityLoading ? "Evaluando objetivo...": loading ? "Guardando...":"Guardar perfil y objetivo"}
@@ -3341,9 +3388,9 @@ async function fetchPlanSilently() {
           )}
 
           {authUser && activeTab === "plan" && (
-            <section className="card">
+            <section className="card portal-view portal-plan">
               <Header
-                badge="Entrenamiento"
+                icon="calendar"
                 title="Mi plan de entrenamiento"
                 subtitle="Tu plan estándar se genera según objetivo, distancia, nivel, disponibilidad y fecha."
               />
@@ -3353,46 +3400,148 @@ async function fetchPlanSilently() {
                   title="Aún no tienes plan"
                   text="Completa tu perfil de corredor y activa tu membresía para generar el plan."
                   button="Perfil de corredor"
-                  onClick={() => setActiveTab("onboarding")}
+                  onClick={() => goToAthleteTab("onboarding")}
                 />
               )}
 
               {currentWeek && (
                 <>
-                  <div className="week-header">
-                    <div>
-                      <h2>Semana {currentWeek.week_number}</h2>
-                      <p>{currentWeek.focus_label}</p>
-                      <p
-                        data-training-week-range="true"
-                        style={{
-                          marginTop: 5,
-                          color: "rgba(255,255,255,0.62)",
-                          fontSize: 13,
-                          fontWeight: 800,
-                          textTransform: "capitalize",
-                        }}
-                      >
-                        {getTrainingWeekDateRange(
-                          trainingPlan,
-                          currentWeek.week_number
+                  <section className="week-header" aria-labelledby="active-week-heading">
+                    <div className="week-overview-copy">
+                      <span className="dashboard-icon-tile"><DashboardIcon name="calendar" /></span>
+                      <div>
+                        <p className="week-overview-dates" data-training-week-range="true">
+                          {getTrainingWeekDateRange(trainingPlan, currentWeek.week_number)}
+                        </p>
+                        <h2 id="active-week-heading">Semana {currentWeek.week_number}</h2>
+                        {currentWeek.focus_label && <p>{currentWeek.focus_label}</p>}
+                      </div>
+                    </div>
+                    <div className="week-overview-stats">
+                      <div>
+                        <strong>{currentWeek.total_target_distance ?? "—"}</strong>
+                        <span>km planeados</span>
+                      </div>
+                      <div className="dashboard-progress">
+                        <div className="dashboard-progress-label">
+                          <span>Sesiones realizadas</span>
+                          <strong>{completedThisWeek}/{currentSessions.length}</strong>
+                        </div>
+                        {currentSessions.length > 0 && (
+                          <progress aria-label="Sesiones realizadas de la semana" value={completedThisWeek} max={currentSessions.length} />
                         )}
-                      </p>
-                      <span className="completion-summary">
-                        {completedThisWeek} de {currentSessions.length} sesiones realizadas
-                      </span>
-                      <span className="active-week-note">
-                        Semana en curso: {visibleWeekNumber}
-                      </span>
+                      </div>
                     </div>
+                  </section>
 
-                    <div className="week-actions">
-                      <strong>{currentWeek.total_target_distance} km</strong>
+                  <div className="plan-content-grid">
+                    <section className="plan-session-section" aria-labelledby="plan-sessions-heading">
+                      <h2 id="plan-sessions-heading" className="portal-subheading">Sesiones de la semana</h2>
+                      <div className="session-list">
+                        {getOrderedTrainingSessions(currentSessions).map((session, index) => {
+                          const sessionKey = getProgressKey(currentWeek.week_number, index);
+                          const sessionEntry = completedSessions[sessionKey];
+                          const isCompleted = Boolean(sessionEntry?.completed);
+                          const isMissed = Boolean(sessionEntry?.missed);
 
-                    </div>
-                  </div>
+                          return (
+                            <div
+                              className={isCompleted ? "session-card completed" : isMissed ? "session-card missed" : "session-card"}
+                              key={session.id || index}
+                            >
+                              <button
+                                className="session-content-button"
+                                onClick={() => setSelectedSession(session)}
+                              >
+                                <div className="session-top">
+                                  <span>
+                                    {session.day_of_week || "Sesión"}
 
-                  
+                                    <small
+                                      data-session-calendar-date="true"
+                                      style={{
+                                        display: "block",
+                                        marginTop: 3,
+                                        color: "rgba(255,255,255,0.52)",
+                                        fontSize: 11,
+                                        fontWeight: 750,
+                                        textTransform: "capitalize",
+                                      }}
+                                    >
+                                      {getTrainingSessionCalendarDate(
+                                        trainingPlan,
+                                        currentWeek.week_number,
+                                        session.day_of_week
+                                      )}
+                                    </small>
+                                  </span>
+                                  <em>{isCompleted ? "Realizada" : isMissed ? "No realizado" : session.intensity_zone || "General"}</em>
+                                </div>
+                                <h3>{session.title} <DashboardIcon name="chevron" /></h3>
+                                <p>
+                                  {session.distance_target
+                                    ? `${session.distance_target} km`
+                                    : "Complementario"}
+                                  {session.duration_target
+                                    ? ` · ${session.duration_target} min`
+                                    : ""}
+                                </p>
+                              </button>
+
+                              <div className="session-tracking-row">
+                                <label className="pace-field">
+                                  <span>Ritmo por km</span>
+                                  <input
+                                    type="text"
+                                    inputMode="text"
+                                    autoComplete="off"
+                                    placeholder="5:45"
+                                    value={sessionEntry?.pace || ""}
+                                    disabled={isMissed}
+                                    onChange={(e) =>
+                                      updateSessionPace(
+                                        session,
+                                        currentWeek.week_number,
+                                        index,
+                                        e.target.value
+                                      )
+                                    }
+                                  />
+                                </label>
+
+                                <button
+                                  className={isCompleted ? "done-button active" : "done-button"}
+                                  onClick={() =>
+                                    toggleSessionCompleted(
+                                      session,
+                                      currentWeek.week_number,
+                                      index
+                                    )
+                                  }
+                                >
+                                  {isCompleted ? "Realizada ✓" : "Marcar realizada"}
+                                </button>
+
+                                <button
+                                  className={isMissed ? "missed-button active" : "missed-button"}
+                                  onClick={() =>
+                                    markSessionMissed(
+                                      session,
+                                      currentWeek.week_number,
+                                      index
+                                    )
+                                  }
+                                >
+                                  {isMissed ? "No realizado ✓" : "No realizado"}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                    <section className="plan-coach-stack" aria-labelledby="plan-coach-heading">
+                      <h2 id="plan-coach-heading" className="portal-subheading">Coach y análisis</h2>
               {coachWeekSummary && (
                 <div
                   className="ai-review-card"
@@ -4139,117 +4288,17 @@ async function fetchPlanSilently() {
                     )}
                   </div>
 
-                  <div className="session-list">
-                    {getOrderedTrainingSessions(currentSessions).map((session, index) => {
-                      const sessionKey = getProgressKey(currentWeek.week_number, index);
-                      const sessionEntry = completedSessions[sessionKey];
-                      const isCompleted = Boolean(sessionEntry?.completed);
-                      const isMissed = Boolean(sessionEntry?.missed);
-
-                      return (
-                        <div
-                          className={isCompleted ? "session-card completed" : isMissed ? "session-card missed" : "session-card"}
-                          key={session.id || index}
-                        >
-                          <button
-                            className="session-content-button"
-                            onClick={() => setSelectedSession(session)}
-                          >
-                            <div className="session-top">
-                              <span>
-                                {session.day_of_week || "Sesión"}
-
-                                <small
-                                  data-session-calendar-date="true"
-                                  style={{
-                                    display: "block",
-                                    marginTop: 3,
-                                    color: "rgba(255,255,255,0.52)",
-                                    fontSize: 11,
-                                    fontWeight: 750,
-                                    textTransform: "capitalize",
-                                  }}
-                                >
-                                  {getTrainingSessionCalendarDate(
-                                    trainingPlan,
-                                    currentWeek.week_number,
-                                    session.day_of_week
-                                  )}
-                                </small>
-                              </span>
-                              <em>{isCompleted ? "Realizada" : isMissed ? "No realizado" : session.intensity_zone || "General"}</em>
-                            </div>
-                            <h3>{session.title}</h3>
-                            <p>
-                              {session.distance_target
-                                ? `${session.distance_target} km`
-                                : "Complementario"}
-                              {session.duration_target
-                                ? ` · ${session.duration_target} min`
-                                : ""}
-                            </p>
-                          </button>
-
-                          <div className="session-tracking-row">
-                            <label className="pace-field">
-                              <span>Ritmo por km</span>
-                              <input
-                                type="text"
-                                inputMode="text"
-                                autoComplete="off"
-                                placeholder="5:45"
-                                value={sessionEntry?.pace || ""}
-                                disabled={isMissed}
-                                onChange={(e) =>
-                                  updateSessionPace(
-                                    session,
-                                    currentWeek.week_number,
-                                    index,
-                                    e.target.value
-                                  )
-                                }
-                              />
-                            </label>
-
-                            <button
-                              className={isCompleted ? "done-button active" : "done-button"}
-                              onClick={() =>
-                                toggleSessionCompleted(
-                                  session,
-                                  currentWeek.week_number,
-                                  index
-                                )
-                              }
-                            >
-                              {isCompleted ? "Realizada ✓" : "Marcar realizada"}
-                            </button>
-
-                            <button
-                              className={isMissed ? "missed-button active" : "missed-button"}
-                              onClick={() =>
-                                markSessionMissed(
-                                  session,
-                                  currentWeek.week_number,
-                                  index
-                                )
-                              }
-                            >
-                              {isMissed ? "No realizado ✓" : "No realizado"}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  </section>
+                </div>
                 </>
               )}
             </section>
           )}
 
           {authUser && activeTab === "metrics" && (
-            <section className="card">
+            <section className="card portal-view portal-metrics">
               <Header
-                badge="Métricas"
+                icon="metrics"
                 title="Progreso"
                 subtitle="Consulta el avance de tus entrenamientos marcados manualmente. Las métricas se ajustan según tu plan."
               />
@@ -4264,7 +4313,7 @@ async function fetchPlanSilently() {
                   title="Compatible with Strava no está incluido en Starter"
                   text="Cambia a Performance para conectar tu cuenta autorizada y medir actividades reales."
                   button="Ver planes"
-                  onClick={() => setActiveTab("membership")}
+                  onClick={() => goToAthleteTab("membership")}
                 />
               )}
 
@@ -4310,9 +4359,9 @@ async function fetchPlanSilently() {
           )}
 
           {authUser && activeTab === "membership" && (
-            <section className="card">
+            <section className="card portal-view portal-membership">
               <Header
-                badge="Membresía"
+                icon="membership"
                 title="Elige tu plan"
                 subtitle="Starter para comenzar, Performance como plan principal y Pro Coach para seguimiento avanzado."
               />
@@ -4401,43 +4450,56 @@ async function fetchPlanSilently() {
           )}
 
           {authUser && activeTab === "profile" && (
-            <section className="card">
+            <section className="card portal-view portal-profile">
               <Header
-                badge="Mis datos"
+                icon="profile"
                 title="Cuenta y acceso"
-                subtitle="Revisa tu usuario, membresía, conexión de Strava y permisos activos."
+                subtitle="Consulta tus datos, tu membresía y tus métodos de acceso."
               />
 
-              <div className="metrics-grid">
-                <StatCard label="Nombre" value={authUser.name} />
-                <StatCard label="Correo" value={authUser.email} />
-                <StatCard label="Plan" value={getPlanLabel(planCode)} />
-                <StatCard
-                  label="Estado"
-                  value={
-                    trialActive
-                      ? `Prueba · ${trialDaysRemaining} días`
-                      : trialExpired
-                      ? "Prueba finalizada"
-                      : getStatusLabel(membership?.status)
-                  }
-                />
-                {showStravaIntegration && (
-                  <StatCard
-                    label="Compatible with Strava"
-                    value={strava.connected ? "Conectado" : "No conectado"}
-                  />
-                )}
-                <StatCard
-                  label="Premium"
-                  value={isProCoach ? "Activo" : "No activo"}
-                />
+              <div className="account-grid">
+                <section className="account-panel" aria-labelledby="account-details">
+                  <div className="portal-panel-heading">
+                    <span className="dashboard-icon-tile"><DashboardIcon name="profile" /></span>
+                    <h2 id="account-details">Datos de cuenta</h2>
+                  </div>
+                  <dl className="account-details">
+                    <div><dt>Nombre</dt><dd>{authUser.name}</dd></div>
+                    <div><dt>Correo</dt><dd>{authUser.email}</dd></div>
+                    <div><dt>Plan</dt><dd>{getPlanLabel(planCode)}</dd></div>
+                    <div>
+                      <dt>Estado</dt>
+                      <dd>{trialActive
+                        ? `Prueba · ${trialDaysRemaining} días`
+                        : trialExpired
+                        ? "Prueba finalizada"
+                        : getStatusLabel(membership?.status)}</dd>
+                    </div>
+                    {showStravaIntegration && (
+                      <div><dt>Compatible with Strava</dt><dd>{strava.connected ? "Conectado" : "No conectado"}</dd></div>
+                    )}
+                    <div><dt>Premium</dt><dd>{isProCoach ? "Activo" : "No activo"}</dd></div>
+                  </dl>
+                  <button className="ghost-button" type="button" onClick={() => goToAthleteTab("membership")}>
+                    Ver membresía
+                  </button>
+                </section>
+                <section className="account-panel" aria-labelledby="account-sign-in">
+                  <div className="portal-panel-heading">
+                    <span className="dashboard-icon-tile"><DashboardIcon name="key" /></span>
+                    <h2 id="account-sign-in">Acceso con Google</h2>
+                  </div>
+                  <p>Administra la vinculación de Google con tu cuenta de trAIning.</p>
+                  {authToken && <GoogleSignIn apiUrl={API_URL} sessionToken={authToken} />}
+                </section>
               </div>
-              {authToken && <GoogleSignIn apiUrl={API_URL} sessionToken={authToken} />}
             </section>
           )}
 
-          {result && <div className="notice">{result}</div>}
+          {authUser && result && <div className="notice portal-result" role="status">{result}</div>}
+          {authUser && (
+            <footer className="portal-mobile-support"><SupportNotice compact /></footer>
+          )}
         </main>
       </div>
 
@@ -4447,12 +4509,12 @@ async function fetchPlanSilently() {
             <button
               key={tab}
               type="button"
-              onClick={() => setActiveTab(tab)}
+              onClick={() => goToAthleteTab(tab)}
               className={activeTab === tab ? "active" : ""}
               aria-current={activeTab === tab ? "page" : undefined}
             >
-              {isAthleteHome && <DashboardIcon name={icon} />}
-              <span>{isAthleteHome ? mobileLabel || label : tab === "onboarding" ? "Perfil corredor" : label}</span>
+              <DashboardIcon name={icon} />
+              <span>{mobileLabel || label}</span>
             </button>
           ))}
         </nav>
@@ -4461,34 +4523,32 @@ async function fetchPlanSilently() {
       {feasibilityPreview && (
         <div
           className="modal-overlay"
-          onClick={() => {
-            if (!loading) {
-              setFeasibilityPreview(null);
-              setPendingGoalPayload(null);
-            }
-          }}
+          onClick={closeFeasibilityPreview}
         >
           <div
-            className="modal"
+            className="modal portal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="feasibility-modal-title"
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => handleDialogKeys(event, closeFeasibilityPreview)}
           >
             <div className="modal-header">
               <div>
                 <span className="chip cyan">
                   Factibilidad del objetivo
                 </span>
-                <h2>
+                <h2 id="feasibility-modal-title">
                   {getFeasibilityStatusLabel(
                     feasibilityPreview.status
                   )}
                 </h2>
               </div>
               <button
+                aria-label="Cerrar evaluación"
                 disabled={loading}
-                onClick={() => {
-                  setFeasibilityPreview(null);
-                  setPendingGoalPayload(null);
-                }}
+                onClick={closeFeasibilityPreview}
               >
                 ✕
               </button>
@@ -4562,10 +4622,7 @@ async function fetchPlanSilently() {
                 type="button"
                 className="ghost-button"
                 disabled={loading}
-                onClick={() => {
-                  setFeasibilityPreview(null);
-                  setPendingGoalPayload(null);
-                }}
+                onClick={closeFeasibilityPreview}
               >
                 Ajustar objetivo
               </button>
@@ -4592,13 +4649,16 @@ async function fetchPlanSilently() {
 
       {selectedSession && (
         <div className="modal-overlay" onClick={() => setSelectedSession(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal portal-dialog" role="dialog" aria-modal="true"
+            aria-labelledby="session-modal-title" tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => handleDialogKeys(event, () => setSelectedSession(null))}>
             <div className="modal-header">
               <div>
                 <span className="chip cyan">{selectedSession.day_of_week || "Sesión"}</span>
-                <h2>{selectedSession.title}</h2>
+                <h2 id="session-modal-title">{selectedSession.title}</h2>
               </div>
-              <button onClick={() => setSelectedSession(null)}>✕</button>
+              <button aria-label="Cerrar sesión de entrenamiento" onClick={() => setSelectedSession(null)}>✕</button>
             </div>
 
             <p className="modal-meta">
@@ -4622,6 +4682,29 @@ async function fetchPlanSilently() {
       )}
     </div>
   );
+}
+
+function handleDialogKeys(event: KeyboardEvent<HTMLDivElement>, onClose: () => void) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    onClose();
+    return;
+  }
+
+  if (event.key !== "Tab") return;
+
+  const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+  const first = buttons.item(0);
+  const last = buttons.item(buttons.length - 1);
+  if (!first || !last) {
+    event.preventDefault();
+  } else if (event.shiftKey && (event.target === first || event.target === event.currentTarget)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && event.target === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function BrandMark() {
@@ -4675,9 +4758,11 @@ function AuthCard({
   anchorRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
-    <section ref={anchorRef} className="auth-card">
-      <span className="chip cyan">Acceso</span>
-      <h1>{title}</h1>
+    <section ref={anchorRef} className="auth-card" aria-labelledby="auth-heading">
+      <div className="portal-panel-heading">
+        <span className="dashboard-icon-tile"><DashboardIcon name="key" /></span>
+        <h2 id="auth-heading">{title}</h2>
+      </div>
       <p>{subtitle}</p>
       {children}
     </section>
@@ -4692,72 +4777,86 @@ function PublicLandingIntro({
   onCreateAccount: () => void;
 }) {
   return (
-    <section className="public-hero">
-      <BrandMark />
-      <h1>Planes de running listos para entrenar hoy</h1>
-      <p className="public-lead">
-        Crea tu plan por objetivo, distancia, nivel y disponibilidad.
-      </p>
-
-      <div className="public-actions">
-        <button className="primary-button" onClick={onCreateAccount}>
-          Crear cuenta
+    <>
+      <header className="public-masthead">
+        <BrandMark />
+        <button className="dashboard-secondary" onClick={onLogin}>
+          <DashboardIcon name="profile" /> Iniciar sesión
         </button>
-        <button className="ghost-button" onClick={onLogin}>
-          Ya tengo cuenta
-        </button>
-      </div>
+      </header>
 
-      <div className="public-feature-grid">
-        <div>
-          <span className="plan-tag">Hasta 15K</span>
-          <strong>Starter</strong>
-          <b>$149 MXN / mes</b>
-          <span>Planes 5K, 10K y 15K para empezar con estructura clara.</span>
-          <button className="public-plan-button" onClick={onCreateAccount}>
-            Comprar Starter
+      <section className="public-hero" aria-labelledby="public-training-heading">
+        <div className="public-hero-copy">
+          <h1 id="public-training-heading">Tu próximo objetivo empieza aquí</h1>
+          <p className="public-lead">
+            Planes de running según tu distancia, nivel y disponibilidad.
+          </p>
+          <button className="dashboard-primary" onClick={onCreateAccount}>
+            Crear cuenta <DashboardIcon name="arrow" />
           </button>
         </div>
-        <div className="public-featured-plan">
-          <span className="plan-tag">Recomendado</span>
-          <strong>Performance</strong>
-          <b>$249 MXN / mes</b>
-          <span>Hasta 42K, dashboard avanzado y métricas progresivas.</span>
-          <button className="public-plan-button" onClick={onCreateAccount}>
-            Comprar Performance
-          </button>
-        </div>
-        <div>
-          <span className="plan-tag">Premium</span>
-          <strong>Pro Coach</strong>
-          <b>$449 MXN / mes</b>
-          <span>Todo Performance más check-in semanal y guía extra.</span>
-          <button className="public-plan-button" onClick={onCreateAccount}>
-            Comprar Pro Coach
-          </button>
-        </div>
-      </div>
+      </section>
+    </>
+  );
+}
 
-      <SupportNotice />
-    </section>
+function PublicPlans({ onCreateAccount }: { onCreateAccount: () => void }) {
+  return (
+    <>
+      <section className="public-offers" aria-labelledby="public-plans-heading">
+        <h2 id="public-plans-heading">Planes de entrenamiento</h2>
+        <div className="public-feature-grid">
+          <article className="public-offer-card">
+            <div className="portal-panel-heading">
+              <span className="dashboard-icon-tile"><DashboardIcon name="runner" /></span>
+              <h3>Starter</h3>
+            </div>
+            <p>Planes de 5K, 10K y 15K.</p>
+            <strong>$149 MXN <small>/ mes</small></strong>
+            <button className="public-plan-button" onClick={onCreateAccount}>Comprar Starter</button>
+          </article>
+          <article className="public-offer-card public-featured-plan">
+            <div className="portal-panel-heading">
+              <span className="dashboard-icon-tile"><DashboardIcon name="target" /></span>
+              <h3>Performance</h3>
+            </div>
+            <p>Planes hasta maratón y métricas avanzadas.</p>
+            <strong>$249 MXN <small>/ mes</small></strong>
+            <button className="public-plan-button" onClick={onCreateAccount}>Comprar Performance</button>
+          </article>
+          <article className="public-offer-card">
+            <div className="portal-panel-heading">
+              <span className="dashboard-icon-tile"><DashboardIcon name="metrics" /></span>
+              <h3>Pro Coach</h3>
+            </div>
+            <p>Todo Performance, con check-in semanal y guía extra.</p>
+            <strong>$449 MXN <small>/ mes</small></strong>
+            <button className="public-plan-button" onClick={onCreateAccount}>Comprar Pro Coach</button>
+          </article>
+        </div>
+      </section>
+      <footer className="public-footer"><SupportNotice /></footer>
+    </>
   );
 }
 
 function Header({
-  badge,
+  icon,
   title,
   subtitle,
 }: {
-  badge: string;
+  icon: DashboardIconName;
   title: string;
   subtitle: string;
 }) {
   return (
-    <div className="header">
-      <span className="chip cyan">{badge}</span>
-      <h1>{title}</h1>
-      <p>{subtitle}</p>
-    </div>
+    <header className="portal-heading">
+      <span className="dashboard-icon-tile"><DashboardIcon name={icon} /></span>
+      <div>
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+      </div>
+    </header>
   );
 }
 
@@ -4838,6 +4937,7 @@ function EmptyState({
 }) {
   return (
     <div className="empty-state">
+      <span className="dashboard-icon-tile"><DashboardIcon name="target" /></span>
       <h2>{title}</h2>
       <p>{text}</p>
       <button className="primary-button" onClick={onClick}>
@@ -4864,12 +4964,18 @@ function ManualMetricsDashboard({
   return (
     <div className="manual-metrics-panel">
       <div className="manual-metrics-head">
-        <span className="chip lime">Seguimiento manual</span>
-        <h2>{getPlanLabel(plan)} · Métricas de entrenamiento</h2>
-        <p>
-          Marca sesiones como realizadas y agrega tu ritmo por km para construir
-          métricas mientras activamos conexiones externas.
-        </p>
+        <div className="portal-panel-heading">
+          <span className="dashboard-icon-tile"><DashboardIcon name="metrics" /></span>
+          <h2>Registro manual</h2>
+        </div>
+        <p>Marca tus sesiones como realizadas y registra tu ritmo por km para ver tu avance.</p>
+        <div className="dashboard-progress">
+          <div className="dashboard-progress-label">
+            <span>Cumplimiento del plan</span>
+            <strong>{metrics.completionRate}%</strong>
+          </div>
+          <progress aria-label="Cumplimiento del plan" value={metrics.completionRate} max={100} />
+        </div>
       </div>
 
       <div className="metrics-grid">
@@ -4985,7 +5091,7 @@ function PlanCard({
 
       <ul>
         {features.map((feature) => (
-          <li key={feature}>{feature}</li>
+          <li key={feature}><DashboardIcon name="check" /><span>{feature}</span></li>
         ))}
       </ul>
 

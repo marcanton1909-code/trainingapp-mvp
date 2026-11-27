@@ -5,6 +5,7 @@ const paths = {
   metrics: "M4 19V5m0 14h16M8 15l4-5 4 2 4-6",
   membership: "m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 5v8m-4-4h8",
   profile: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 20a8 8 0 0 1 16 0",
+  key: "M14 8a5 5 0 1 0 0 7l2 2h3v3h3v-4l-6-6M7 11h.01",
   logout: "M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m-1-8h11m-4-4 4 4-4 4",
   arrow: "M4 12h15m-6-6 6 6-6 6",
   distance: "M3 17 17 3l4 4L7 21l-4-4Zm6-6 2 2m1-5 2 2",
