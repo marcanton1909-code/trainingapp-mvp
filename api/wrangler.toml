@@ -1,5 +1,6 @@
 name = "trainingapp-api"
 main = "src/index.ts"
+keep_vars = true
 compatibility_date = "2025-04-22"
 
 [[d1_databases]]

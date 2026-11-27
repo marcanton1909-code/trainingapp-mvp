@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { verifyGoogleIdentity } from "./google-identity";
 import {
   evaluateGoalFeasibility,
   type FeasibilityResult,
@@ -18,6 +19,8 @@ type Bindings = {
   PAYPAL_CLIENT_ID: string;
   PAYPAL_SECRET: string;
   SESSION_SECRET: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_AUTH_ORIGIN?: string;
   STRAVA_CLIENT_ID: string;
   STRAVA_CLIENT_SECRET: string;
   STRAVA_REDIRECT_URI: string;
@@ -7206,6 +7209,53 @@ app.post("/api/auth/register", async (c) => {
   }
 });
 
+async function startAccountSession(
+  c: Context<{ Bindings: Bindings }>,
+  user: { id: string; email: string; name: string }
+) {
+  const now = new Date().toISOString();
+  const rawToken = createSessionToken();
+  const tokenHash = await sha256Text(`${rawToken}:${c.env.SESSION_SECRET}`);
+  const expiresAt = new Date(
+    Date.now() + 1000 * 60 * 60 * 24 * 30
+  ).toISOString();
+
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `insert into user_sessions (
+          id, user_id, token_hash, expires_at, created_at, revoked_at, user_agent, ip_address
+        ) values (?1, ?2, ?3, ?4, ?5, null, ?6, ?7)`
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        tokenHash,
+        expiresAt,
+        now,
+        c.req.header("user-agent") || null,
+        c.req.header("cf-connecting-ip") || null
+      ),
+    c.env.DB
+      .prepare(
+        `update users set last_login_at = ?1, updated_at = ?2 where id = ?3`
+      )
+      .bind(now, now, user.id),
+  ]);
+
+  await refreshUserEntitlements(c.env.DB, user.id);
+
+  return c.json({
+    ok: true,
+    token: rawToken,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+    },
+  });
+}
+
 app.post("/api/auth/login", async (c) => {
   try {
     const body = (await c.req.json()) as AuthLoginInput;
@@ -7244,47 +7294,7 @@ app.post("/api/auth/login", async (c) => {
       return jsonError(c, "Credenciales inválidas", 401);
     }
 
-    const now = new Date().toISOString();
-    const rawToken = createSessionToken();
-    const tokenHash = await sha256Text(`${rawToken}:${c.env.SESSION_SECRET}`);
-    const expiresAt = new Date(
-      Date.now() + 1000 * 60 * 60 * 24 * 30
-    ).toISOString();
-
-    await c.env.DB.batch([
-      c.env.DB
-        .prepare(
-          `insert into user_sessions (
-            id, user_id, token_hash, expires_at, created_at, revoked_at, user_agent, ip_address
-          ) values (?1, ?2, ?3, ?4, ?5, null, ?6, ?7)`
-        )
-        .bind(
-          crypto.randomUUID(),
-          user.id,
-          tokenHash,
-          expiresAt,
-          now,
-          c.req.header("user-agent") || null,
-          c.req.header("cf-connecting-ip") || null
-        ),
-      c.env.DB
-        .prepare(
-          `update users set last_login_at = ?1, updated_at = ?2 where id = ?3`
-        )
-        .bind(now, now, user.id),
-    ]);
-
-    await refreshUserEntitlements(c.env.DB, user.id);
-
-    return c.json({
-      ok: true,
-      token: rawToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-      },
-    });
+    return await startAccountSession(c, user);
   } catch (error) {
     return c.json(
       {
@@ -7296,6 +7306,133 @@ app.post("/api/auth/login", async (c) => {
       },
       500
     );
+  }
+});
+
+type AuthContext = Context<{ Bindings: Bindings }>;
+
+function googleAuthEnabled(c: AuthContext) {
+  const origin = c.env.GOOGLE_AUTH_ORIGIN || APP_URL;
+  return Boolean(
+    c.env.GOOGLE_CLIENT_ID &&
+    ALLOWED_ORIGINS.includes(origin) &&
+    c.req.header("origin") === origin
+  );
+}
+
+async function googleSignInNonce(c: AuthContext, challenge: string) {
+  const hash = await sha256Text(`google-sign-in:${challenge}:${c.env.SESSION_SECRET}`);
+  return hash.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+async function lookupGoogleLink(c: AuthContext, userId: string) {
+  return c.env.DB
+    .prepare("select subject from user_google_identities where user_id = ?1")
+    .bind(userId)
+    .first<{ subject: string }>();
+}
+
+app.post("/api/auth/google/challenge", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (!googleAuthEnabled(c)) return c.json({ enabled: false });
+
+  const linking = c.req.header("authorization") !== undefined;
+  const auth = linking ? await getAuthenticatedUser(c) : null;
+  if (linking && !auth) return jsonError(c, "Vuelve a iniciar sesión.", 401);
+  if (auth && await lookupGoogleLink(c, auth.user.id)) {
+    return c.json({ enabled: true, linked: true });
+  }
+
+  const challenge = createSessionToken().replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  const nonce = await googleSignInNonce(c, challenge);
+  const now = Date.now();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("delete from google_sign_in_challenges where expires_at <= ?1").bind(now),
+    c.env.DB.prepare(
+      "insert into google_sign_in_challenges (nonce, session_id, expires_at) values (?1, ?2, ?3)"
+    ).bind(nonce, auth?.sessionId ?? null, now + 10 * 60 * 1000),
+  ]);
+
+  return c.json({ enabled: true, clientId: c.env.GOOGLE_CLIENT_ID, nonce, challenge });
+});
+
+app.post("/api/auth/google", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const clientId = c.env.GOOGLE_CLIENT_ID;
+  if (!clientId || !googleAuthEnabled(c)) {
+    return jsonError(c, "Inicio con Google no disponible.", 404);
+  }
+  const contentType = c.req.header("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return jsonError(c, "Solicitud inválida.", 415);
+  }
+
+  try {
+    const body = await c.req.json<{
+      credential?: unknown;
+      challenge?: unknown;
+      password?: unknown;
+    }>().catch(() => null);
+    const { credential, challenge, password } = body || {};
+    if (typeof credential !== "string" || credential.length > 8192 ||
+        typeof challenge !== "string" || !/^[a-z0-9_-]{32,128}$/i.test(challenge)) {
+      return jsonError(c, "Solicitud de Google inválida.");
+    }
+
+    const linking = c.req.header("authorization") !== undefined;
+    const auth = linking ? await getAuthenticatedUser(c) : null;
+    if (linking && !auth) return jsonError(c, "Vuelve a iniciar sesión.", 401);
+
+    const nonce = await googleSignInNonce(c, challenge);
+    const nonceQuery = "where nonce = ?1 and session_id is ?2 and expires_at > ?3";
+    const nonceValues = [nonce, auth?.sessionId ?? null, Date.now()] as const;
+    const pending = await c.env.DB.prepare(`select nonce from google_sign_in_challenges ${nonceQuery}`)
+      .bind(...nonceValues).first();
+    if (!pending) return jsonError(c, "Este intento venció. Intenta de nuevo.", 401);
+
+    const identity = await verifyGoogleIdentity(credential, clientId, nonce);
+    if (!identity) return jsonError(c, "Google no pudo confirmar tu identidad.", 401);
+
+    const consumed = await c.env.DB
+      .prepare(`delete from google_sign_in_challenges ${nonceQuery} returning nonce`)
+      .bind(nonce, auth?.sessionId ?? null, Date.now()).first();
+    if (!consumed) return jsonError(c, "Este intento venció. Intenta de nuevo.", 401);
+
+    if (auth) {
+      if (normalizeEmail(identity.email) !== normalizeEmail(auth.user.email)) {
+        return jsonError(c, "Selecciona la cuenta de Google con el mismo correo que tu cuenta de TrainingApp.", 409);
+      }
+      const account = await c.env.DB.prepare("select password_hash, is_active from users where id = ?1")
+        .bind(auth.user.id).first<{ password_hash: string | null; is_active: number }>();
+      if (!account?.is_active || !account.password_hash || typeof password !== "string" ||
+          !await verifyPassword(password, account.password_hash)) {
+        return jsonError(c, "Confirma tu contraseña actual de TrainingApp.", 403);
+      }
+
+      await c.env.DB.prepare(
+        "insert into user_google_identities (subject, user_id) values (?1, ?2) on conflict do nothing"
+      ).bind(identity.subject, auth.user.id).run();
+      const link = await lookupGoogleLink(c, auth.user.id);
+      if (link?.subject !== identity.subject) {
+        return jsonError(c, "Esa cuenta de Google ya tiene una vinculación.", 409);
+      }
+      return c.json({ ok: true, linked: true });
+    }
+
+    const user = await c.env.DB.prepare(
+      `select u.id, u.email, u.name, u.is_active
+       from user_google_identities g join users u on u.id = g.user_id
+       where g.subject = ?1`
+    ).bind(identity.subject).first<{ id: string; email: string; name: string; is_active: number }>();
+    if (!user) {
+      return jsonError(c, "Entra con tu correo y contraseña y vincula Google en Cuenta y acceso.", 403);
+    }
+    if (!user.is_active) return jsonError(c, "La cuenta está desactivada.", 403);
+
+    return await startAccountSession(c, user);
+  } catch {
+    return jsonError(c, "No fue posible completar el acceso con Google.", 500);
   }
 });
 

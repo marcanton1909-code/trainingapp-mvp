@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
+import { GoogleSignIn } from "./GoogleSignIn";
 
-const API_URL = "https://trainingapp-api.marco-cruz.workers.dev";
+const API_URL = import.meta.env.VITE_API_URL || "https://trainingapp-api.marco-cruz.workers.dev";
 
 const PAYPAL_STARTER_PLAN_ID = "P-19H35231X9575980TNH5DTZA";
 const PAYPAL_PERFORMANCE_PLAN_ID = "P-6GE16555S80643802NH5DTZA";
@@ -1879,6 +1880,14 @@ async function fetchPlanSilently() {
       .render(ref.current);
   }
 
+  async function finishLogin(token: string) {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+    setAuthToken(token);
+    await refreshMe(token);
+    setActiveTab("home");
+    setResult("Sesión iniciada correctamente.");
+  }
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setLoginLoading(true);
@@ -1899,11 +1908,7 @@ async function fetchPlanSilently() {
         throw new Error(data?.error || "No fue posible iniciar sesión");
       }
 
-      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
-      setAuthToken(data.token);
-      await refreshMe(data.token);
-      setActiveTab("home");
-      setResult("Sesión iniciada correctamente.");
+      await finishLogin(data.token);
     } catch (error) {
       setResult(error instanceof Error ? error.message : "Error inesperado");
     } finally {
@@ -2824,6 +2829,9 @@ async function fetchPlanSilently() {
                   Crear cuenta
                 </button>
               </form>
+              {!loginLoading && (
+                <GoogleSignIn apiUrl={API_URL} onLogin={finishLogin} />
+              )}
             </AuthCard>
           )}
 
@@ -4365,6 +4373,7 @@ async function fetchPlanSilently() {
                   value={isProCoach ? "Activo" : "No activo"}
                 />
               </div>
+              {authToken && <GoogleSignIn apiUrl={API_URL} sessionToken={authToken} />}
             </section>
           )}
 
