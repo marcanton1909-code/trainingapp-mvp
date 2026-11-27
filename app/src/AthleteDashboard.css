@@ -1,0 +1,761 @@
+@font-face {
+  font-family: Lato;
+  src: url("/fonts/lato/Lato-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Lato;
+  src: url("/fonts/lato/Lato-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Lato;
+  src: url("/fonts/lato/Lato-Black.ttf") format("truetype");
+  font-weight: 900;
+  font-display: swap;
+}
+
+.page.athlete-home {
+  --dashboard-bg: #090a0c;
+  --dashboard-surface: #15171b;
+  --dashboard-border: #292c32;
+  --dashboard-text: #f4f5f7;
+  --dashboard-muted: #abb0bc;
+  --dashboard-lime: #d6ff4d;
+  --dashboard-cyan: #59e7ff;
+  --dashboard-radius: 24px;
+  padding: 0 28px 28px;
+  background: var(--dashboard-bg) !important;
+  color: var(--dashboard-text);
+  font-family: Lato, -apple-system, BlinkMacSystemFont, sans-serif;
+  color-scheme: dark;
+}
+
+.athlete-home button {
+  font-family: inherit !important;
+}
+
+.athlete-home :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--dashboard-cyan);
+  outline-offset: 3px;
+}
+
+.athlete-home > .glow {
+  display: none;
+}
+
+.athlete-home > .layout {
+  max-width: 1536px;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: clamp(24px, 3.1vw, 48px);
+}
+
+.athlete-home .sidebar {
+  min-height: calc(100vh - 56px);
+  height: fit-content;
+  margin-top: 28px;
+  padding: 20px 16px 16px;
+  border-color: var(--dashboard-border);
+  border-radius: var(--dashboard-radius);
+  background: #111216;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.athlete-home .sidebar .brand-logo-only {
+  position: relative;
+  width: 176px !important;
+  height: 62px !important;
+  margin: 0 0 24px !important;
+  overflow: hidden !important;
+}
+
+.athlete-home .sidebar .brand-logo-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 223px !important;
+  max-width: none !important;
+  transform: translate(-24px, -42px) !important;
+}
+
+.athlete-home .sidebar .profile-card {
+  margin: 0;
+  gap: 5px;
+  padding: 12px;
+  border-color: var(--dashboard-border);
+  border-radius: 15px;
+  background: var(--dashboard-surface);
+}
+
+.athlete-home .profile-card strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.athlete-home .profile-card span {
+  color: var(--dashboard-muted);
+  font-size: 12px;
+}
+
+.athlete-home .profile-card em {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  background: #252d30;
+  color: var(--dashboard-cyan);
+  font-size: 11px;
+}
+
+.athlete-home .nav {
+  gap: 5px;
+  margin-top: 20px;
+}
+
+.athlete-home .nav-button,
+.athlete-home .logout-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dashboard-muted);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.athlete-home .nav-button.active {
+  border-color: #3d4628;
+  background: #23291a;
+  color: var(--dashboard-lime);
+}
+
+.athlete-home .nav-button:hover,
+.athlete-home .logout-button:hover {
+  background: #1e2025;
+  color: var(--dashboard-text);
+}
+
+.athlete-home .nav-button.active:hover {
+  color: var(--dashboard-lime);
+}
+
+.athlete-home .sidebar .support-notice {
+  margin: auto 0 7px;
+  padding: 20px 10px 8px;
+  border: 0;
+  background: transparent;
+}
+
+.athlete-home .sidebar .support-notice a {
+  color: var(--dashboard-cyan);
+}
+
+.athlete-home .main {
+  min-width: 0;
+  padding-top: clamp(29px, 4vw, 58px);
+}
+
+.athlete-dashboard {
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+}
+
+.athlete-dashboard :is(h1, h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-header,
+.dashboard-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard-header {
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.dashboard-header > div {
+  min-width: 0;
+}
+
+.dashboard-label {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dashboard-header h1 {
+  margin-top: 5px;
+  font-size: clamp(34px, 4.15vw, 62px);
+  font-weight: 900;
+  letter-spacing: -.045em;
+  line-height: 1;
+}
+
+.dashboard-icon {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.dashboard-secondary,
+.dashboard-primary,
+.dashboard-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-secondary {
+  flex: 0 0 auto;
+  border: 1px solid var(--dashboard-border);
+  padding: 8px 13px;
+  background: var(--dashboard-surface);
+  color: var(--dashboard-text);
+}
+
+.dashboard-secondary .dashboard-icon {
+  color: var(--dashboard-cyan);
+}
+
+.dashboard-secondary:hover {
+  background: #202228;
+}
+
+.dashboard-overview,
+.dashboard-metrics {
+  display: grid;
+  gap: 14px;
+}
+
+.dashboard-overview {
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+}
+
+.dashboard-panel {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--dashboard-border);
+  border-radius: var(--dashboard-radius);
+  background: var(--dashboard-surface);
+}
+
+.dashboard-featured {
+  min-height: 288px;
+  display: flex;
+  align-items: center;
+  padding: clamp(20px, 3.1vw, 42px);
+  background:
+    linear-gradient(90deg, #10141b 0%, #10141bef 29%, #10141bc9 53%, #10141b20 88%),
+    url("/dashboard/runner-blue-hour.jpg") center 12% / cover,
+    #10141b;
+}
+
+.dashboard-featured-content {
+  width: min(88%, 448px);
+}
+
+.dashboard-featured .dashboard-label {
+  color: var(--dashboard-lime);
+}
+
+.dashboard-featured h2 {
+  margin-top: 8px;
+  font-size: clamp(27px, 3.1vw, 46px);
+  font-weight: 900;
+  letter-spacing: -.04em;
+  line-height: 1.03;
+  text-wrap: balance;
+}
+
+.dashboard-featured-description {
+  color: #c4cad5;
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 36ch;
+}
+
+.dashboard-featured-description:not(:empty) {
+  margin-top: 10px;
+}
+
+.dashboard-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  color: #e0e4ed;
+  font-size: 13px;
+  font-weight: 700;
+  list-style: none;
+}
+
+.dashboard-session-meta:empty {
+  display: none;
+}
+
+.dashboard-session-meta li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dashboard-session-meta .dashboard-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--dashboard-cyan);
+}
+
+.dashboard-primary {
+  margin-top: 18px;
+  padding: 9px 14px;
+  background: var(--dashboard-lime);
+  color: #111509;
+}
+
+.dashboard-primary:hover {
+  background: #e5ff89;
+}
+
+.dashboard-week {
+  display: grid;
+  align-content: center;
+  gap: 19px;
+  padding: clamp(17px, 2.25vw, 30px);
+}
+
+.dashboard-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.dashboard-panel-heading h2,
+.dashboard-section-heading h2,
+.dashboard-strava h2 {
+  font-size: clamp(16px, 1.6vw, 21px);
+  font-weight: 900;
+  letter-spacing: -.02em;
+}
+
+.dashboard-icon-tile {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: #202e34;
+  color: var(--dashboard-cyan);
+}
+
+.dashboard-week-title {
+  font-size: clamp(24px, 3vw, 40px);
+  font-weight: 900;
+  letter-spacing: -.04em;
+  line-height: 1;
+}
+
+.dashboard-muted {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dashboard-week-title + .dashboard-muted {
+  margin-top: 7px;
+}
+
+.dashboard-progress {
+  display: grid;
+  gap: 7px;
+}
+
+.dashboard-progress-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--dashboard-muted);
+}
+
+.dashboard-progress-label strong {
+  flex-shrink: 0;
+  color: var(--dashboard-lime);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.dashboard-progress progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #2d3138;
+  accent-color: var(--dashboard-lime);
+}
+
+.dashboard-progress progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #2d3138;
+}
+
+.dashboard-progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--dashboard-lime);
+}
+
+.dashboard-progress progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--dashboard-lime);
+}
+
+.dashboard-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-summary > .dashboard-section-heading {
+  margin-bottom: 6px;
+}
+
+.dashboard-link {
+  flex: 0 0 auto;
+  padding: 0;
+  background: none;
+  color: var(--dashboard-cyan);
+  font-size: 13px;
+}
+
+.dashboard-link:hover {
+  text-decoration: underline;
+}
+
+.dashboard-link .dashboard-icon,
+.dashboard-sessions li > button > .dashboard-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.dashboard-stat {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 134px;
+  padding: 15px;
+  border-radius: 20px;
+}
+
+.dashboard-stat-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.dashboard-stat-copy p,
+.dashboard-stat-copy small {
+  color: var(--dashboard-muted);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.dashboard-stat-copy strong {
+  font-size: clamp(19px, 2.05vw, 28px);
+  font-weight: 900;
+  letter-spacing: -.03em;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-sessions {
+  padding: 12px 18px 7px;
+}
+
+.dashboard-sessions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-sessions li {
+  border-top: 1px solid var(--dashboard-border);
+}
+
+.dashboard-sessions li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 62px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--dashboard-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-sessions li button:hover .dashboard-session-name strong {
+  color: var(--dashboard-cyan);
+}
+
+.dashboard-session-name {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dashboard-session-name strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-session-name small,
+.dashboard-session-status {
+  color: var(--dashboard-muted);
+  font-size: 12px;
+}
+
+.dashboard-strava .dashboard-muted {
+  margin: 9px 0 12px;
+}
+
+.dashboard-mobile-support {
+  display: none;
+}
+
+.athlete-home .modal {
+  background: var(--dashboard-surface) !important;
+}
+
+@media (min-width: 921px) and (max-width: 1120px) {
+  .athlete-home > .layout {
+    grid-template-columns: 192px minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .athlete-home .sidebar .brand-logo-only {
+    width: 155px !important;
+  }
+
+  .athlete-home .sidebar .brand-logo-image {
+    width: 199px !important;
+    transform: translate(-21px, -35px) !important;
+  }
+}
+
+@media (max-width: 920px) {
+  .page.athlete-home {
+    padding: 0 18px calc(96px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .athlete-home .sidebar {
+    position: relative !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 0 14px !important;
+    padding: max(7px, env(safe-area-inset-top)) 0 5px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--dashboard-border) !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .athlete-home .sidebar > div:first-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 58px;
+    gap: 10px;
+  }
+
+  .athlete-home .sidebar .brand-logo-only {
+    width: 145px !important;
+    height: 54px !important;
+    margin: 0 !important;
+  }
+
+  .athlete-home .sidebar .brand-logo-image {
+    width: 193px !important;
+    transform: translate(-21px, -37px) !important;
+  }
+
+  .athlete-home .sidebar .profile-card {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+  }
+
+  .athlete-home .sidebar .profile-card :is(strong, span, em),
+  .athlete-home .sidebar .support-notice {
+    display: none !important;
+  }
+
+  .athlete-home .sidebar .mobile-logout-inline {
+    position: static !important;
+    display: grid !important;
+    place-items: center;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    width: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid var(--dashboard-border) !important;
+    border-radius: 13px !important;
+    background: var(--dashboard-surface) !important;
+    color: var(--dashboard-muted) !important;
+  }
+
+  .athlete-home .main {
+    padding-top: 4px;
+  }
+
+  .athlete-dashboard {
+    gap: 20px;
+  }
+
+  .dashboard-mobile-support {
+    display: block;
+  }
+
+  .athlete-home .mobile-nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 2px !important;
+    left: max(8px, env(safe-area-inset-left)) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+    z-index: 80 !important;
+    width: auto !important;
+    min-height: 64px !important;
+    padding: 5px 3px !important;
+    border: 1px solid var(--dashboard-border) !important;
+    border-radius: 21px !important;
+    background: #15171bef !important;
+    box-shadow: 0 12px 30px #0008 !important;
+    backdrop-filter: blur(18px);
+  }
+
+  .athlete-home .mobile-nav button {
+    position: static !important;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 51px;
+    padding: 4px 1px !important;
+    border: 0 !important;
+    border-radius: 15px !important;
+    background: none !important;
+    color: var(--dashboard-muted) !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0 !important;
+    cursor: pointer;
+  }
+
+  .athlete-home .mobile-nav button::before {
+    display: none !important;
+  }
+
+  .athlete-home .mobile-nav button.active {
+    background: #2b3320 !important;
+    color: var(--dashboard-lime) !important;
+  }
+}
+
+@media (max-width: 620px) {
+  .page.athlete-home {
+    padding-inline: 14px !important;
+  }
+
+  .dashboard-header h1 {
+    font-size: clamp(29px, 8.3vw, 48px);
+  }
+
+  .dashboard-secondary {
+    gap: 4px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  .dashboard-secondary .dashboard-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dashboard-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+
+  .dashboard-featured {
+    min-height: 224px;
+    background-position: center, 68% 35%;
+  }
+
+  .dashboard-featured-content {
+    width: min(85%, 320px);
+  }
+
+  .dashboard-week {
+    gap: 13px;
+  }
+
+  .dashboard-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .dashboard-stat {
+    min-height: 117px;
+    padding: 12px;
+  }
+
+  .dashboard-stat .dashboard-icon-tile {
+    width: 32px;
+    height: 32px;
+  }
+
+  .dashboard-icon-tile .dashboard-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .dashboard-sessions {
+    padding-inline: 12px;
+  }
+
+  .dashboard-session-status {
+    font-size: 11px;
+  }
+}

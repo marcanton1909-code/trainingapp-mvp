@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { GoogleSignIn, type SignupTrial } from "./GoogleSignIn";
+import { DashboardIcon, type DashboardIconName } from "./DashboardIcon";
+import "./AthleteDashboard.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://trainingapp-api.marco-cruz.workers.dev";
 
@@ -13,15 +15,6 @@ const TRIAL_DEVICE_ID_KEY = "trainingapp_trial_device_id";
 const STRAVA_REVIEW_QUERY_PARAM = "strava_review";
 const STRAVA_PUBLIC_VISIBLE = false;
 
-const BETA_COPY = {
-  badge: "Acceso anticipado",
-  title: "Beta pagada activa",
-  short:
-    "Genera tu plan de running hoy y empieza a medir tu progreso desde el dashboard.",
-  long:
-    "Estás usando una versión de acceso anticipado. El plan actual se genera con lógica estándar por objetivo, distancia, nivel, disponibilidad y fecha. La capa de ajustes inteligentes se liberará progresivamente usando tu historial de entrenamiento dentro de la app.",
-};
-
 type TabMode =
   | "home"
   | "onboarding"
@@ -31,6 +24,20 @@ type TabMode =
   | "profile"
   | "login"
   | "register";
+
+const ATHLETE_NAV_ITEMS: ReadonlyArray<{
+  tab: TabMode;
+  label: string;
+  mobileLabel?: string;
+  icon: DashboardIconName;
+}> = [
+  { tab: "home", label: "Inicio", icon: "home" },
+  { tab: "onboarding", label: "Perfil de corredor", mobileLabel: "Corredor", icon: "runner" },
+  { tab: "plan", label: "Entrenamiento", mobileLabel: "Plan", icon: "calendar" },
+  { tab: "metrics", label: "Métricas", icon: "metrics" },
+  { tab: "membership", label: "Membresía", icon: "membership" },
+  { tab: "profile", label: "Mis datos", icon: "profile" },
+];
 
 type AuthUser = {
   id: string;
@@ -2719,8 +2726,10 @@ async function fetchPlanSilently() {
     );
   }
 
+  const isAthleteHome = Boolean(authUser) && activeTab === "home";
+
   return (
-    <div className="page">
+    <div className={isAthleteHome ? "page athlete-home" : "page"}>
       <style>{styles}</style>
 
       <div className="glow glow-one" />
@@ -2737,36 +2746,25 @@ async function fetchPlanSilently() {
                 <strong>{authUser.name}</strong>
                 <span>{authUser.email}</span>
                 <em>{getPlanLabel(planCode)}</em>
-                <button className="mobile-logout-inline" onClick={handleLogout}>
-                  Cerrar sesión
+                <button className="mobile-logout-inline" onClick={handleLogout} aria-label="Cerrar sesión">
+                  {isAthleteHome ? <DashboardIcon name="logout" /> : "Cerrar sesión"}
                 </button>
               </div>
 
-              <nav className="nav">
-                <NavButton active={activeTab === "home"} onClick={() => setActiveTab("home")}>
-                  Home
-                </NavButton>
-                <NavButton active={activeTab === "onboarding"} onClick={() => setActiveTab("onboarding")}>
-                  Perfil de corredor
-                </NavButton>
-                <NavButton active={activeTab === "plan"} onClick={() => setActiveTab("plan")}>
-                  Entrenamiento
-                </NavButton>
-                <NavButton active={activeTab === "metrics"} onClick={() => setActiveTab("metrics")}>
-                  Métricas
-                </NavButton>
-                <NavButton active={activeTab === "membership"} onClick={() => setActiveTab("membership")}>
-                  Membresía
-                </NavButton>
-                <NavButton active={activeTab === "profile"} onClick={() => setActiveTab("profile")}>
-                  Mis datos
-                </NavButton>
+              <nav className="nav" aria-label="Navegación principal">
+                {ATHLETE_NAV_ITEMS.map(({ tab, label, icon }) => (
+                  <NavButton key={tab} active={activeTab === tab} onClick={() => setActiveTab(tab)}>
+                    {isAthleteHome && <DashboardIcon name={icon} />}
+                    {label}
+                  </NavButton>
+                ))}
               </nav>
             </div>
 
             <SupportNotice compact />
 
-          <button className="logout-button" onClick={handleLogout}>
+            <button className="logout-button" onClick={handleLogout}>
+              {isAthleteHome && <DashboardIcon name="logout" />}
               Cerrar sesión
             </button>
           </aside>
@@ -2787,8 +2785,6 @@ async function fetchPlanSilently() {
               subtitle="Entra para consultar tu plan, membresía, Strava y métricas."
             >
               <form className="form" onSubmit={handleLogin}>
-                <BetaBanner compact />
-
                 <Field label="Correo">
                   <input
                     type="email"
@@ -2849,8 +2845,6 @@ async function fetchPlanSilently() {
                 />
               )}
               <form className="form" onSubmit={handleRegister}>
-                <BetaBanner compact />
-
                 <Field label="Nombre">
                   <input
                     value={registerForm.name}
@@ -2911,108 +2905,172 @@ async function fetchPlanSilently() {
             </AuthCard>
           )}
 
-          {authUser && activeTab === "home" && (
-            <section className="card">
-              <Header
-                badge="Dashboard"
-                title="Tu entrenamiento"
-                subtitle="Genera tu plan, consulta tu semana visible y mide tu progreso desde una sola vista."
-              />
+          {authUser && isAthleteHome && (
+            <div className="athlete-dashboard">
+              <header className="dashboard-header">
+                <div>
+                  <p className="dashboard-label">Tu entrenamiento</p>
+                  <h1>Hola, {authUser.name.trim().split(/\s+/)[0] || "atleta"}</h1>
+                </div>
+                <button className="dashboard-secondary" onClick={() => setActiveTab("plan")}>
+                  <DashboardIcon name="calendar" />
+                  Ver mi plan
+                </button>
+              </header>
 
-              <BetaBanner />
+              <div className="dashboard-overview">
+                <section className="dashboard-panel dashboard-featured" aria-labelledby="dashboard-featured">
+                  <div className="dashboard-featured-content">
+                    <p className="dashboard-label">
+                      {highlightedSession ? "Sesión destacada" : "Plan de entrenamiento"}
+                    </p>
+                    <h2 id="dashboard-featured">{highlightedSession?.title || "Configura tu plan"}</h2>
+                    {highlightedSession && (
+                      <ul className="dashboard-session-meta">
+                        {highlightedSession.distance_target != null && (
+                          <li><DashboardIcon name="distance" /> {highlightedSession.distance_target} km</li>
+                        )}
+                        {highlightedSession.duration_target != null && (
+                          <li><DashboardIcon name="timer" /> {highlightedSession.duration_target} min</li>
+                        )}
+                        {highlightedSession.intensity_zone && (
+                          <li><DashboardIcon name="target" /> {highlightedSession.intensity_zone}</li>
+                        )}
+                      </ul>
+                    )}
+                    <p className="dashboard-featured-description">
+                      {highlightedSession
+                        ? highlightedSession.objective
+                        : "Completa tu perfil de corredor y activa tu membresía para iniciar."}
+                    </p>
+                    <button
+                      className="dashboard-primary"
+                      onClick={() => highlightedSession
+                        ? setSelectedSession(highlightedSession)
+                        : setActiveTab("onboarding")}
+                    >
+                      {highlightedSession ? "Ver sesión" : "Perfil de corredor"}
+                      <DashboardIcon name="arrow" />
+                    </button>
+                  </div>
+                </section>
 
-              <div className="metrics-grid">
-                <StatCard
-                  label="Membresía"
-                  value={getPlanLabel(planCode)}
-                  hint={
-                    trialActive
-                      ? `Prueba gratuita · ${trialDaysRemaining} días restantes`
-                      : trialExpired
-                      ? "Prueba finalizada"
-                      : getStatusLabel(membership?.status)
-                  }
-                />
-                <StatCard
-                  label="Semana visible"
-                  value={currentWeek ? `#${currentWeek.week_number}` : "--"}
-                  hint={
-                    currentWeek
-                      ? `${currentWeek.focus_label || "Semana de entrenamiento"} · ${getTrainingWeekDateRange(
-                          trainingPlan,
-                          currentWeek.week_number
-                        )}`
-                      : "Sin plan cargado"
-                  }
-                />
-                <StatCard
-                  label="Km planeados"
-                  value={
-                    currentWeek?.total_target_distance
-                      ? `${currentWeek.total_target_distance} km`
-                      : "--"
-                  }
-                  hint={
-                    currentSessions.length
-                      ? `${currentSessions.length} sesiones`
-                      : "Sin sesiones"
-                  }
-                />
-                {showStravaIntegration ? (
-                  <StatCard
-                    label="Compatible with Strava"
-                    value={strava.connected ? "Conectado" : "No conectado"}
-                    hint={canConnectStrava ? "Disponible para revisión" : "Requiere Performance"}
-                  />
-                ) : (
-                  <StatCard
-                    label="Progreso"
-                    value={mainMetric ? `${mainMetric.totalDistanceKm} km` : "Activo"}
-                    hint="Dashboard en evolución"
-                  />
-                )}
+                <section className="dashboard-panel dashboard-week" aria-labelledby="dashboard-week">
+                  <div className="dashboard-panel-heading">
+                    <span className="dashboard-icon-tile"><DashboardIcon name="calendar" /></span>
+                    <h2 id="dashboard-week">Progreso semanal</h2>
+                  </div>
+                  {currentWeek ? (
+                    <>
+                      <div>
+                        <p className="dashboard-week-title">Semana {currentWeek.week_number}</p>
+                        <p className="dashboard-muted">
+                          {getTrainingWeekDateRange(trainingPlan, currentWeek.week_number)}
+                          {currentWeek.focus_label && ` · ${currentWeek.focus_label}`}
+                        </p>
+                      </div>
+                      {currentSessions.length ? (
+                        <div className="dashboard-progress">
+                          <div className="dashboard-progress-label">
+                            <span>Sesiones completadas</span>
+                            <strong>{completedThisWeek}/{currentSessions.length}</strong>
+                          </div>
+                          <progress
+                            aria-label="Sesiones completadas de la semana visible"
+                            value={completedThisWeek}
+                            max={currentSessions.length}
+                          />
+                        </div>
+                      ) : <p className="dashboard-muted">Sin sesiones esta semana.</p>}
+                    </>
+                  ) : <p className="dashboard-muted">Tu semana aparecerá al generar un plan.</p>}
+                </section>
               </div>
 
-              <div className="split-grid">
-                <div className="hero-card">
-                  <span className="chip lime">Sesión destacada</span>
-                  <h2>{highlightedSession?.title || "Configura tu plan"}</h2>
-                  <p>
-                    {highlightedSession?.objective ||
-                      "Completa tu perfil de corredor y activa tu membresía para iniciar."}
-                  </p>
-
-                  {highlightedSession ? (
-                    <button
-                      className="primary-button"
-                      onClick={() => setSelectedSession(highlightedSession)}
-                    >
-                      Ver sesión
-                    </button>
-                  ) : (
-                    <button
-                      className="primary-button"
-                      onClick={() => setActiveTab("onboarding")}
-                    >
-                      Perfil de corredor
-                    </button>
-                  )}
+              <section className="dashboard-summary" aria-labelledby="dashboard-summary">
+                <div className="dashboard-section-heading">
+                  <h2 id="dashboard-summary">Resumen de entrenamiento</h2>
+                  <button className="dashboard-link" onClick={() => setActiveTab("metrics")}>
+                    Ver métricas <DashboardIcon name="chevron" />
+                  </button>
                 </div>
+                <div className="dashboard-metrics">
+                  <DashboardStat
+                    icon="target"
+                    label="Km planeados"
+                    value={currentWeek?.total_target_distance != null ? `${currentWeek.total_target_distance} km` : "—"}
+                    hint={currentWeek ? "Semana visible" : "Sin plan cargado"}
+                  />
+                  <DashboardStat
+                    icon="distance"
+                    label="Distancia registrada"
+                    value={mainMetric ? `${mainMetric.totalDistanceKm} km` : "—"}
+                    hint={mainMetric ? `Últimos ${mainMetric.windowDays} días` : "Sin métricas disponibles"}
+                  />
+                  <DashboardStat
+                    icon="timer"
+                    label="Ritmo promedio"
+                    value={mainMetric?.avgPaceSecondsPerKm ? formatPace(mainMetric.avgPaceSecondsPerKm) : "—"}
+                    hint={mainMetric ? `Últimos ${mainMetric.windowDays} días` : "Sin métricas disponibles"}
+                  />
+                  <DashboardStat
+                    icon="membership"
+                    label="Membresía"
+                    value={getPlanLabel(planCode)}
+                    hint={trialActive
+                      ? `Prueba · ${trialDaysRemaining} días restantes`
+                      : trialExpired ? "Prueba finalizada" : getStatusLabel(membership?.status)}
+                  />
+                </div>
+              </section>
 
-                <div className="hero-card">
-                  <span className="chip lime">Progreso</span>
-                  <h2>{showStravaIntegration ? (strava.connected ? "Strava conectado" : "Compatible with Strava") : "Historial y métricas"}</h2>
-                  <p>
-                    {showStravaIntegration && strava.connected && mainMetric
-                      ? `${mainMetric.totalDistanceKm} km en 28 días · ${mainMetric.activityCount} actividades · ${formatPace(mainMetric.avgPaceSecondsPerKm)}`
-                      : showStravaIntegration && strava.connected
+              {currentWeek && currentSessions.length > 0 && (
+                <section className="dashboard-panel dashboard-sessions" aria-labelledby="dashboard-sessions">
+                  <div className="dashboard-section-heading">
+                    <h2 id="dashboard-sessions">Sesiones de la semana</h2>
+                    <button className="dashboard-link" onClick={() => setActiveTab("plan")}>
+                      Ver semana <DashboardIcon name="chevron" />
+                    </button>
+                  </div>
+                  <ul>
+                    {currentSessions.slice(0, 3).map((session, index) => {
+                      const progressKey = getProgressKey(currentWeek.week_number, index);
+                      const sessionProgress = completedSessions[progressKey];
+                      const status = sessionProgress?.completed ? "Completada" : sessionProgress?.missed ? "Omitida" : "Pendiente";
+
+                      return (
+                        <li key={session.id || progressKey}>
+                          <button type="button" onClick={() => setSelectedSession(session)}>
+                            <span className="dashboard-icon-tile">
+                              <DashboardIcon name={sessionProgress?.completed ? "check" : "runner"} />
+                            </span>
+                            <span className="dashboard-session-name">
+                              <strong>{session.title}</strong>
+                              {session.day_of_week && <small>{getTrainingSessionCalendarDate(
+                                trainingPlan, currentWeek.week_number, session.day_of_week
+                              )}</small>}
+                            </span>
+                            <span className="dashboard-session-status">{status}</span>
+                            <DashboardIcon name="chevron" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              {showStravaIntegration && (
+                <section className="dashboard-panel dashboard-strava" aria-labelledby="dashboard-strava">
+                  <h2 id="dashboard-strava">{strava.connected ? "Strava conectado" : "Compatible with Strava"}</h2>
+                  <p className="dashboard-muted">
+                    {strava.connected && mainMetric
+                      ? `${mainMetric.totalDistanceKm} km en ${mainMetric.windowDays} días · ${mainMetric.activityCount} actividades · ${formatPace(mainMetric.avgPaceSecondsPerKm)}`
+                      : strava.connected
                       ? "Ya conectaste Strava. Sincroniza para actualizar tus datos."
-                      : showStravaIntegration
-                      ? "Performance y Pro Coach son compatibles con Strava para guardar historial y preparar futuros ajustes inteligentes."
-                      : "El dashboard irá mostrando tu progreso, plan activo, sesiones y métricas disponibles conforme avances dentro de la app."}
+                      : "Performance y Pro Coach son compatibles con Strava para guardar historial y preparar futuros ajustes inteligentes."}
                   </p>
-
-                  {showStravaIntegration && !canConnectStrava && (
+                  {!canConnectStrava && (
                     <button
                       className="ghost-button"
                       onClick={() => setActiveTab("membership")}
@@ -3040,10 +3098,11 @@ async function fetchPlanSilently() {
                       {stravaLoading ? "Sincronizando..." : "Sincronizar"}
                     </button>
                   )}
-                </div>
-              </div>
+                </section>
+              )}
 
-            </section>
+              <div className="dashboard-mobile-support"><SupportNotice compact /></div>
+            </div>
           )}
 
           {authUser && activeTab === "onboarding" && (
@@ -3057,8 +3116,6 @@ async function fetchPlanSilently() {
                     : "Performance y Pro Coach permiten planes desde 5K hasta 42K."
                 }
               />
-
-              <BetaBanner compact />
 
               <form className="form" onSubmit={handleOnboarding}>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:18}} aria-label="Progreso de configuración">
@@ -3290,8 +3347,6 @@ async function fetchPlanSilently() {
                 title="Mi plan de entrenamiento"
                 subtitle="Tu plan estándar se genera según objetivo, distancia, nivel, disponibilidad y fecha."
               />
-
-              <BetaBanner compact />
 
               {!currentWeek && (
                 <EmptyState
@@ -4262,8 +4317,6 @@ async function fetchPlanSilently() {
                 subtitle="Starter para comenzar, Performance como plan principal y Pro Coach para seguimiento avanzado."
               />
 
-              <BetaBanner />
-
               {trialActive && (
                 <div className="notice trial-notice">
                   Prueba Performance activa. Te quedan {trialDaysRemaining} días.
@@ -4389,25 +4442,19 @@ async function fetchPlanSilently() {
       </div>
 
       {authUser && (
-        <nav className="mobile-nav">
-          <button onClick={() => setActiveTab("home")} className={activeTab === "home" ? "active" : ""}>
-            Home
-          </button>
-          <button onClick={() => setActiveTab("onboarding")} className={activeTab === "onboarding" ? "active" : ""}>
-            Perfil corredor
-          </button>
-          <button onClick={() => setActiveTab("plan")} className={activeTab === "plan" ? "active" : ""}>
-            Entrenamiento
-          </button>
-          <button onClick={() => setActiveTab("metrics")} className={activeTab === "metrics" ? "active" : ""}>
-            Métricas
-          </button>
-          <button onClick={() => setActiveTab("membership")} className={activeTab === "membership" ? "active" : ""}>
-            Membresía
-          </button>
-          <button onClick={() => setActiveTab("profile")} className={activeTab === "profile" ? "active" : ""}>
-            Mis datos
-          </button>
+        <nav className="mobile-nav" aria-label="Navegación principal">
+          {ATHLETE_NAV_ITEMS.map(({ tab, label, mobileLabel, icon }) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={activeTab === tab ? "active" : ""}
+              aria-current={activeTab === tab ? "page" : undefined}
+            >
+              {isAthleteHome && <DashboardIcon name={icon} />}
+              <span>{isAthleteHome ? mobileLabel || label : tab === "onboarding" ? "Perfil corredor" : label}</span>
+            </button>
+          ))}
         </nav>
       )}
 
@@ -4605,7 +4652,12 @@ function NavButton({
   onClick: () => void;
 }) {
   return (
-    <button className={active ? "nav-button active" : "nav-button"} onClick={onClick}>
+    <button
+      type="button"
+      className={active ? "nav-button active" : "nav-button"}
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+    >
       {children}
     </button>
   );
@@ -4642,10 +4694,9 @@ function PublicLandingIntro({
   return (
     <section className="public-hero">
       <BrandMark />
-      <span className="chip lime">{BETA_COPY.badge}</span>
       <h1>Planes de running listos para entrenar hoy</h1>
       <p className="public-lead">
-        Crea tu plan por objetivo, distancia, nivel y disponibilidad. Las métricas avanzadas y conexiones externas se activarán progresivamente para usuarios autorizados.
+        Crea tu plan por objetivo, distancia, nivel y disponibilidad.
       </p>
 
       <div className="public-actions">
@@ -4687,11 +4738,6 @@ function PublicLandingIntro({
         </div>
       </div>
 
-      <div className="public-beta-note">
-        <strong>Beta pagada activa</strong>
-        <p>{BETA_COPY.long}</p>
-      </div>
-
       <SupportNotice />
     </section>
   );
@@ -4711,18 +4757,6 @@ function Header({
       <span className="chip cyan">{badge}</span>
       <h1>{title}</h1>
       <p>{subtitle}</p>
-    </div>
-  );
-}
-
-function BetaBanner({ compact = false }: { compact?: boolean }) {
-  return (
-    <div className={compact ? "beta-banner compact" : "beta-banner"}>
-      <span className="chip lime">{BETA_COPY.badge}</span>
-      <div>
-        <strong>{BETA_COPY.title}</strong>
-        <p>{compact ? BETA_COPY.short : BETA_COPY.long}</p>
-      </div>
     </div>
   );
 }
@@ -4752,6 +4786,24 @@ function Field({
       <span>{label}</span>
       {children}
     </label>
+  );
+}
+
+function DashboardStat({ icon, label, value, hint }: {
+  icon: DashboardIconName;
+  label: string;
+  value: string;
+  hint: string;
+}) {
+  return (
+    <div className="dashboard-panel dashboard-stat">
+      <span className="dashboard-icon-tile"><DashboardIcon name={icon} /></span>
+      <div className="dashboard-stat-copy">
+        <p>{label}</p>
+        <strong>{value}</strong>
+        <small>{hint}</small>
+      </div>
+    </div>
   );
 }
 
@@ -5257,8 +5309,7 @@ button:disabled {
   margin-top: 28px;
 }
 
-.public-feature-grid div,
-.public-beta-note {
+.public-feature-grid div {
   border-radius: 24px;
   padding: 18px;
   background: rgba(255,255,255,0.052);
@@ -5272,8 +5323,7 @@ button:disabled {
   box-shadow: 0 18px 40px rgba(214,255,77,0.06);
 }
 
-.public-feature-grid strong,
-.public-beta-note strong {
+.public-feature-grid strong {
   display: block;
   color: #D6FF4D;
   font-weight: 950;
@@ -5312,17 +5362,12 @@ button:disabled {
   cursor: pointer;
 }
 
-.public-feature-grid span,
-.public-beta-note p {
+.public-feature-grid span {
   display: block;
   color: rgba(255,255,255,0.68);
   line-height: 1.5;
   margin-top: 8px;
   font-size: 14px;
-}
-
-.public-beta-note {
-  margin-top: 14px;
 }
 
 .loading-screen {
@@ -5377,37 +5422,6 @@ button:disabled {
   margin: 12px 0 0;
   color: rgba(255,255,255,0.68);
   line-height: 1.6;
-}
-
-.beta-banner {
-  border-radius: 24px;
-  padding: 18px;
-  margin: 18px 0;
-  background: linear-gradient(135deg, rgba(214,255,77,0.12), rgba(0,230,255,0.07));
-  border: 1px solid rgba(214,255,77,0.16);
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 14px;
-  align-items: start;
-}
-
-.beta-banner.compact {
-  grid-template-columns: 1fr;
-  padding: 16px;
-}
-
-.beta-banner strong {
-  display: block;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 950;
-}
-
-.beta-banner p {
-  margin: 7px 0 0;
-  color: rgba(255,255,255,0.72);
-  line-height: 1.55;
-  font-size: 14px;
 }
 
 .strava-review-notice {
@@ -6047,10 +6061,6 @@ button:disabled {
   .two-col,
   .split-grid,
   .pricing-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .beta-banner {
     grid-template-columns: 1fr;
   }
 
@@ -6846,7 +6856,6 @@ button:disabled {
   .empty-state,
   .trial-expired-card,
   .loading-card,
-  .beta-banner,
   .strava-review-notice,
   .price-card {
     width: 100% !important;
@@ -6880,7 +6889,6 @@ button:disabled {
   }
 
   .notice,
-  .beta-banner,
   .strava-review-notice {
     padding: 12px 13px !important;
   }
@@ -7509,17 +7517,6 @@ button:disabled {
     border: 1px solid var(--ios-border-soft) !important;
     border-radius: 18px !important;
     background: rgba(255,255,255,0.035) !important;
-  }
-
-  .public-beta-note {
-    margin-top: 12px !important;
-    padding: 11px 12px !important;
-    border: 1px solid var(--ios-border-soft) !important;
-    border-radius: 16px !important;
-    background: rgba(255,255,255,0.025) !important;
-    color: var(--ios-secondary) !important;
-    font-size: 10px !important;
-    line-height: 1.4 !important;
   }
 
   .modal-overlay {
