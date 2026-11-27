@@ -8,9 +8,11 @@ type GoogleIdentity = {
   }): void;
   renderButton(
     target: HTMLElement,
-    options: { type: "standard"; theme: "filled_black"; size: "large"; text: "continue_with" },
+    options: { type: "standard"; theme: "filled_black"; size: "large"; text: "continue_with" | "signup_with" },
   ): void;
 };
+
+export type SignupTrial = { status: "active" | "unavailable"; duration_days?: number };
 
 type Challenge =
   | { enabled: false }
@@ -49,11 +51,15 @@ function loadGoogleIdentity() {
 export function GoogleSignIn({
   apiUrl,
   sessionToken,
+  signUp = false,
+  getDeviceId,
   onLogin,
 }: {
   apiUrl: string;
   sessionToken?: string;
-  onLogin?: (token: string) => Promise<void>;
+  signUp?: boolean;
+  getDeviceId?: () => string;
+  onLogin?: (token: string, trial?: SignupTrial) => Promise<void>;
 }) {
   const button = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
@@ -79,7 +85,11 @@ export function GoogleSignIn({
           "Content-Type": "application/json",
           ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
         },
-        body: JSON.stringify({ credential, challenge, ...(sessionToken ? { password } : {}) }),
+        body: JSON.stringify({
+          credential,
+          challenge,
+          ...(sessionToken ? { password } : { deviceId: getDeviceId?.() }),
+        }),
         signal,
       });
       const data = await response.json();
@@ -91,7 +101,7 @@ export function GoogleSignIn({
         if (typeof data.token !== "string" || !onLogin) {
           throw new Error("No se recibió una sesión válida de TrainingApp.");
         }
-        await onLogin(data.token);
+        await onLogin(data.token, data.trial);
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -136,7 +146,10 @@ export function GoogleSignIn({
           },
         });
         identity.renderButton(target, {
-          type: "standard", theme: "filled_black", size: "large", text: "continue_with",
+          type: "standard",
+          theme: "filled_black",
+          size: "large",
+          text: signUp ? "signup_with" : "continue_with",
         });
         setStatus("ready");
       } catch (error) {
@@ -152,7 +165,7 @@ export function GoogleSignIn({
       controller.abort();
       target.replaceChildren();
     };
-  }, [apiUrl, sessionToken, attempt]);
+  }, [apiUrl, sessionToken, attempt, signUp]);
 
   return (
     <div className="form" hidden={status === "hidden"} style={status === "hidden" ? { display: "none" } : undefined}>

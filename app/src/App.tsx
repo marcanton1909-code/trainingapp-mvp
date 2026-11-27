@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
-import { GoogleSignIn } from "./GoogleSignIn";
+import { GoogleSignIn, type SignupTrial } from "./GoogleSignIn";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://trainingapp-api.marco-cruz.workers.dev";
 
@@ -1880,12 +1880,20 @@ async function fetchPlanSilently() {
       .render(ref.current);
   }
 
-  async function finishLogin(token: string) {
+  async function finishLogin(token: string, trial?: SignupTrial) {
     localStorage.setItem(AUTH_TOKEN_KEY, token);
     setAuthToken(token);
     await refreshMe(token);
-    setActiveTab("home");
-    setResult("Sesión iniciada correctamente.");
+    if (trial?.status === "active") {
+      setActiveTab("onboarding");
+      setResult(`Prueba Performance activa por ${trial.duration_days || 14} días. Completa tu perfil para generar tu plan.`);
+    } else if (trial) {
+      setActiveTab("membership");
+      setResult("Cuenta creada. La promoción de prueba no está disponible para este dispositivo o ya agotó sus cupos.");
+    } else {
+      setActiveTab("home");
+      setResult("Sesión iniciada correctamente.");
+    }
   }
 
   async function handleLogin(e: FormEvent) {
@@ -1939,16 +1947,7 @@ async function fetchPlanSilently() {
         throw new Error(data?.error || "No fue posible crear la cuenta");
       }
 
-      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
-      setAuthToken(data.token);
-      await refreshMe(data.token);
-      if (data.trial?.status === "active") {
-        setActiveTab("onboarding");
-        setResult("Prueba Performance activa por 14 días. Completa tu perfil para generar tu plan.");
-      } else {
-        setActiveTab("membership");
-        setResult("Cuenta creada. La promoción de prueba no está disponible para este dispositivo o ya agotó sus cupos.");
-      }
+      await finishLogin(data.token, data.trial);
     } catch (error) {
       setResult(error instanceof Error ? error.message : "Error inesperado");
     } finally {
@@ -2830,7 +2829,7 @@ async function fetchPlanSilently() {
                 </button>
               </form>
               {!loginLoading && (
-                <GoogleSignIn apiUrl={API_URL} onLogin={finishLogin} />
+                <GoogleSignIn apiUrl={API_URL} getDeviceId={getOrCreateTrialDeviceId} onLogin={finishLogin} />
               )}
             </AuthCard>
           )}
@@ -2841,6 +2840,14 @@ async function fetchPlanSilently() {
               title="Crear cuenta"
               subtitle="Crea tu usuario para generar tu plan y activar tu membresía."
             >
+              {!registerLoading && (
+                <GoogleSignIn
+                  apiUrl={API_URL}
+                  signUp
+                  getDeviceId={getOrCreateTrialDeviceId}
+                  onLogin={finishLogin}
+                />
+              )}
               <form className="form" onSubmit={handleRegister}>
                 <BetaBanner compact />
 

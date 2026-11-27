@@ -6959,253 +6959,162 @@ app.get("/api/paypal/config", (c) => {
   });
 });
 
-app.post("/api/auth/register", async (c) => {
-  let claimedCampaignId: string | null = null;
+type Registration = {
+  name: string;
+  email: string;
+  deviceId: string;
+} & (
+  | { passwordHash: string; googleSubject?: never }
+  | { passwordHash: null; googleSubject: string }
+);
 
+function findAccountByEmail(db: D1Database, email: string) {
+  return db.prepare("select id from users where lower(email) = ?1 limit 1")
+    .bind(email).first<{ id: string }>();
+}
+
+async function registerAccount(c: AuthContext, account: Registration) {
+  const { DB: db, SESSION_SECRET: secret } = c.env;
+  const { name, email, passwordHash, deviceId, googleSubject } = account;
+  const ip = c.req.header("cf-connecting-ip") || "";
+  const agent = c.req.header("user-agent") || "";
+  const token = createSessionToken();
+  const [tokenHash, deviceHash, ipHash, agentHash] = await Promise.all([
+    sha256Text(`${token}:${secret}`),
+    sha256Text(`trial-device:${deviceId || `${agent}:${ip}`}:${secret}`),
+    ip ? sha256Text(`trial-ip:${ip}:${secret}`) : null,
+    agent ? sha256Text(`trial-ua:${agent}:${secret}`) : null,
+  ]);
+  const campaignFilter = `campaign_code = 'performance_trial_14d_50'
+    and is_active = 1
+    and (starts_at is null or starts_at <= datetime('now'))
+    and (ends_at is null or ends_at > datetime('now'))`;
+  const campaign = await db.prepare(
+    `select id, plan_code, duration_days from trial_campaigns where ${campaignFilter} limit 1`
+  ).first<{ id: string; plan_code: string; duration_days: number }>();
+  const trialPlan = campaign?.plan_code || "performance";
+  const trialDays = Number(campaign?.duration_days || 14);
+  const entitlements = getEntitlementsFromPlan(trialPlan, "active");
+  const now = new Date().toISOString();
+  const sessionExpiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
+  const trialExpiresAt = new Date(Date.now() + trialDays * 86400000).toISOString();
+  const id = crypto.randomUUID();
+  const trialId = crypto.randomUUID();
+  const statements = [
+    db.prepare(
+      `insert into users (id, email, name, password_hash, auth_provider, is_active, created_at, updated_at)
+       values (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)`
+    ).bind(id, email, name, passwordHash, googleSubject ? "google" : "email", now),
+  ];
+
+  if (googleSubject) {
+    statements.push(db.prepare(
+      "insert into user_google_identities (subject, user_id) values (?1, ?2)"
+    ).bind(googleSubject, id));
+  }
+
+  if (campaign) {
+    statements.push(
+      db.prepare(
+        `insert into user_trials (
+          id, user_id, campaign_id, plan_code, status, started_at, expires_at, device_hash,
+          signup_ip_hash, user_agent_hash, created_at, updated_at
+        )
+        select ?1, ?2, tc.id, ?3, 'active', ?4, ?5, ?6, ?7, ?8, ?4, ?4
+        from trial_campaigns tc
+        where tc.id = ?9 and ${campaignFilter} and tc.trials_started < tc.max_trials
+          and not exists (select 1 from user_trials where device_hash = ?6)
+          and (?7 is null or (select count(*) from user_trials
+            where signup_ip_hash = ?7 and created_at >= datetime('now', '-30 days')) < 3)`
+      ).bind(trialId, id, trialPlan, now, trialExpiresAt, deviceHash, ipHash, agentHash, campaign.id),
+      db.prepare(
+        `update trial_campaigns set trials_started = trials_started + 1, updated_at = ?1
+         where id = ?2 and exists (select 1 from user_trials where id = ?3)`
+      ).bind(now, campaign.id, trialId),
+    );
+  }
+
+  statements.push(
+    db.prepare(
+      `with trial as (select exists(select 1 from user_trials where id = ?1) as assigned)
+       insert into user_entitlements (
+        id, user_id, has_active_membership, can_generate_base_plan, can_connect_strava,
+        can_use_strava_metrics, can_generate_advanced_plan, can_regenerate_with_history,
+        can_use_premium_planning, source_plan_code, updated_at
+       )
+       select ?2, ?3, assigned * ?4, assigned * ?5, assigned * ?6, assigned * ?7,
+        assigned * ?8, assigned * ?9, assigned * ?10, case when assigned then ?11 end, ?12
+       from trial`
+    ).bind(
+      trialId, crypto.randomUUID(), id, entitlements.has_active_membership,
+      entitlements.can_generate_base_plan, entitlements.can_connect_strava,
+      entitlements.can_use_strava_metrics, entitlements.can_generate_advanced_plan,
+      entitlements.can_regenerate_with_history, entitlements.can_use_premium_planning,
+      entitlements.source_plan_code, now
+    ),
+    db.prepare(
+      `insert into user_sessions (
+        id, user_id, token_hash, expires_at, created_at, revoked_at, user_agent, ip_address
+       ) values (?1, ?2, ?3, ?4, ?5, null, ?6, ?7)`
+    ).bind(crypto.randomUUID(), id, tokenHash, sessionExpiresAt, now, agent || null, ip || null),
+    db.prepare(
+      `select case
+        when exists (select 1 from user_trials where id = ?1) then 'assigned'
+        when exists (select 1 from user_trials where device_hash = ?2) then 'device_already_used'
+        when not exists (select 1 from trial_campaigns where id = ?4 and ${campaignFilter}) then 'unavailable'
+        when ?3 is not null and (select count(*) from user_trials
+          where signup_ip_hash = ?3 and created_at >= datetime('now', '-30 days')) >= 3 then 'ip_limit_reached'
+        else 'campaign_full'
+       end as reason`
+    ).bind(trialId, deviceHash, ipHash, campaign?.id ?? null),
+  );
+
+  const results = await db.batch<{ reason: string }>(statements);
+  const reason = results.at(-1)?.results[0]?.reason || "unavailable";
+  return c.json({
+    ok: true,
+    token,
+    user: { id, email, name },
+    trial: reason === "assigned"
+      ? {
+          status: "active",
+          plan_code: trialPlan,
+          started_at: now,
+          expires_at: trialExpiresAt,
+          duration_days: trialDays,
+        }
+      : { status: "unavailable", reason },
+  });
+}
+
+app.post("/api/auth/register", async (c) => {
   try {
     const body = (await c.req.json()) as AuthRegisterInput;
-
     const name = body.name?.trim() || "";
     const email = normalizeEmail(body.email || "");
     const password = body.password || "";
-    const rawDeviceId = String(body.deviceId || "").trim();
+    const deviceId = String(body.deviceId || "").trim();
 
     if (!name) return jsonError(c, "El nombre es obligatorio");
     if (!email) return jsonError(c, "El correo es obligatorio");
     if (!email.includes("@")) return jsonError(c, "El correo no es válido");
-    if (!password || password.length < 8) {
-      return jsonError(c, "La contraseña debe tener al menos 8 caracteres");
-    }
+    if (password.length < 8) return jsonError(c, "La contraseña debe tener al menos 8 caracteres");
 
-    const existing = await c.env.DB
-      .prepare(`select id from users where email = ?1 limit 1`)
-      .bind(email)
-      .first<{ id: string }>();
-
-    if (existing?.id) {
+    if (await findAccountByEmail(c.env.DB, email)) {
       return jsonError(c, "Ese correo ya está registrado", 409);
     }
 
-    const ipAddress = c.req.header("cf-connecting-ip") || "";
-    const userAgent = c.req.header("user-agent") || "";
-    const deviceSource = rawDeviceId || `${userAgent}:${ipAddress}`;
-    const deviceHash = await sha256Text(
-      `trial-device:${deviceSource}:${c.env.SESSION_SECRET}`
-    );
-    const ipHash = ipAddress
-      ? await sha256Text(`trial-ip:${ipAddress}:${c.env.SESSION_SECRET}`)
-      : null;
-    const userAgentHash = userAgent
-      ? await sha256Text(`trial-ua:${userAgent}:${c.env.SESSION_SECRET}`)
-      : null;
-
-    const previousDeviceTrial = await c.env.DB
-      .prepare(
-        `select id
-         from user_trials
-         where device_hash = ?1
-         limit 1`
-      )
-      .bind(deviceHash)
-      .first<{ id: string }>();
-
-    const campaign = await c.env.DB
-      .prepare(
-        `select id, plan_code, duration_days, max_trials, trials_started
-         from trial_campaigns
-         where campaign_code = 'performance_trial_14d_50'
-           and is_active = 1
-           and (starts_at is null or starts_at <= datetime('now'))
-           and (ends_at is null or ends_at > datetime('now'))
-         limit 1`
-      )
-      .first<{
-        id: string;
-        plan_code: string;
-        duration_days: number;
-        max_trials: number;
-        trials_started: number;
-      }>();
-
-    let trialAssigned = false;
-    let trialReason = "unavailable";
-
-    if (previousDeviceTrial?.id) {
-      trialReason = "device_already_used";
-    } else if (campaign?.id) {
-      let ipTrialCount = 0;
-      if (ipHash) {
-        const ipCount = await c.env.DB
-          .prepare(
-            `select count(*) as total
-             from user_trials
-             where signup_ip_hash = ?1
-               and created_at >= datetime('now', '-30 days')`
-          )
-          .bind(ipHash)
-          .first<{ total: number }>();
-        ipTrialCount = Number(ipCount?.total || 0);
+    try {
+      const passwordHash = await hashPassword(password);
+      return await registerAccount(c, { name, email, deviceId, passwordHash });
+    } catch (error) {
+      if (await findAccountByEmail(c.env.DB, email)) {
+        return jsonError(c, "Ese correo ya está registrado", 409);
       }
-
-      if (ipTrialCount >= 3) {
-        trialReason = "ip_limit_reached";
-      } else {
-        const claim = await c.env.DB
-          .prepare(
-            `update trial_campaigns
-             set trials_started = trials_started + 1,
-                 updated_at = ?1
-             where id = ?2
-               and is_active = 1
-               and trials_started < max_trials`
-          )
-          .bind(new Date().toISOString(), campaign.id)
-          .run();
-
-        trialAssigned = Number((claim.meta as any)?.changes || 0) > 0;
-        if (trialAssigned) {
-          claimedCampaignId = campaign.id;
-          trialReason = "assigned";
-        } else {
-          trialReason = "campaign_full";
-        }
-      }
+      throw error;
     }
-
-    const now = new Date().toISOString();
-    const userId = crypto.randomUUID();
-    const passwordHash = await hashPassword(password);
-    const trialPlanCode = campaign?.plan_code || "performance";
-    const trialExpiresAt = new Date(
-      Date.now() + 1000 * 60 * 60 * 24 * Number(campaign?.duration_days || 14)
-    ).toISOString();
-    const initialEntitlements = trialAssigned
-      ? getEntitlementsFromPlan(trialPlanCode, "active")
-      : getEntitlementsFromPlan(null, null);
-
-    const statements = [
-      c.env.DB
-        .prepare(
-          `insert into users (
-            id, email, name, password_hash, auth_provider, is_active, created_at, updated_at
-          ) values (?1, ?2, ?3, ?4, 'email', 1, ?5, ?6)`
-        )
-        .bind(userId, email, name, passwordHash, now, now),
-      c.env.DB
-        .prepare(
-          `insert into user_entitlements (
-            id, user_id, has_active_membership, can_generate_base_plan,
-            can_connect_strava, can_use_strava_metrics, can_generate_advanced_plan,
-            can_regenerate_with_history, can_use_premium_planning, source_plan_code, updated_at
-          ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
-        )
-        .bind(
-          crypto.randomUUID(),
-          userId,
-          initialEntitlements.has_active_membership,
-          initialEntitlements.can_generate_base_plan,
-          initialEntitlements.can_connect_strava,
-          initialEntitlements.can_use_strava_metrics,
-          initialEntitlements.can_generate_advanced_plan,
-          initialEntitlements.can_regenerate_with_history,
-          initialEntitlements.can_use_premium_planning,
-          initialEntitlements.source_plan_code,
-          now
-        ),
-    ];
-
-    if (trialAssigned && campaign?.id) {
-      statements.push(
-        c.env.DB
-          .prepare(
-            `insert into user_trials (
-              id, user_id, campaign_id, plan_code, status, started_at, expires_at,
-              converted_at, expired_at, device_hash, signup_ip_hash, user_agent_hash,
-              created_at, updated_at
-            ) values (?1, ?2, ?3, ?4, 'active', ?5, ?6, null, null, ?7, ?8, ?9, ?10, ?11)`
-          )
-          .bind(
-            crypto.randomUUID(),
-            userId,
-            campaign.id,
-            trialPlanCode,
-            now,
-            trialExpiresAt,
-            deviceHash,
-            ipHash,
-            userAgentHash,
-            now,
-            now
-          )
-      );
-    }
-
-    await c.env.DB.batch(statements);
-
-    const rawToken = createSessionToken();
-    const tokenHash = await sha256Text(`${rawToken}:${c.env.SESSION_SECRET}`);
-    const expiresAt = new Date(
-      Date.now() + 1000 * 60 * 60 * 24 * 30
-    ).toISOString();
-
-    await c.env.DB
-      .prepare(
-        `insert into user_sessions (
-          id, user_id, token_hash, expires_at, created_at, revoked_at, user_agent, ip_address
-        ) values (?1, ?2, ?3, ?4, ?5, null, ?6, ?7)`
-      )
-      .bind(
-        crypto.randomUUID(),
-        userId,
-        tokenHash,
-        expiresAt,
-        now,
-        userAgent || null,
-        ipAddress || null
-      )
-      .run();
-
-    return c.json({
-      ok: true,
-      token: rawToken,
-      user: { id: userId, email, name },
-      trial: trialAssigned
-        ? {
-            status: "active",
-            plan_code: trialPlanCode,
-            started_at: now,
-            expires_at: trialExpiresAt,
-            duration_days: Number(campaign?.duration_days || 14),
-          }
-        : {
-            status: "unavailable",
-            reason: trialReason,
-          },
-    });
   } catch (error) {
-    if (claimedCampaignId) {
-      await c.env.DB
-        .prepare(
-          `update trial_campaigns
-           set trials_started = case when trials_started > 0 then trials_started - 1 else 0 end,
-               updated_at = ?1
-           where id = ?2`
-        )
-        .bind(new Date().toISOString(), claimedCampaignId)
-        .run()
-        .catch(() => undefined);
-    }
-
-    return c.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : "No fue posible registrar al usuario",
-      },
-      500
-    );
+    return jsonError(c, error instanceof Error ? error.message : "No fue posible registrar al usuario", 500);
   }
 });
 
@@ -7357,6 +7266,14 @@ app.post("/api/auth/google/challenge", async (c) => {
   return c.json({ enabled: true, clientId: c.env.GOOGLE_CLIENT_ID, nonce, challenge });
 });
 
+function findAccountByGoogleSubject(db: D1Database, subject: string) {
+  return db.prepare(
+    `select u.id, u.email, u.name, u.is_active
+     from user_google_identities g join users u on u.id = g.user_id
+     where g.subject = ?1`
+  ).bind(subject).first<{ id: string; email: string; name: string; is_active: number }>();
+}
+
 app.post("/api/auth/google", async (c) => {
   c.header("Cache-Control", "no-store");
   const clientId = c.env.GOOGLE_CLIENT_ID;
@@ -7373,8 +7290,9 @@ app.post("/api/auth/google", async (c) => {
       credential?: unknown;
       challenge?: unknown;
       password?: unknown;
+      deviceId?: unknown;
     }>().catch(() => null);
-    const { credential, challenge, password } = body || {};
+    const { credential, challenge, password, deviceId } = body || {};
     if (typeof credential !== "string" || credential.length > 8192 ||
         typeof challenge !== "string" || !/^[a-z0-9_-]{32,128}$/i.test(challenge)) {
       return jsonError(c, "Solicitud de Google inválida.");
@@ -7420,13 +7338,34 @@ app.post("/api/auth/google", async (c) => {
       return c.json({ ok: true, linked: true });
     }
 
-    const user = await c.env.DB.prepare(
-      `select u.id, u.email, u.name, u.is_active
-       from user_google_identities g join users u on u.id = g.user_id
-       where g.subject = ?1`
-    ).bind(identity.subject).first<{ id: string; email: string; name: string; is_active: number }>();
+    let user = await findAccountByGoogleSubject(c.env.DB, identity.subject);
     if (!user) {
-      return jsonError(c, "Entra con tu correo y contraseña y vincula Google en Cuenta y acceso.", 403);
+      const email = normalizeEmail(identity.email);
+      const existingAccount = () => jsonError(c,
+        "Este correo ya tiene una cuenta de TrainingApp. Entra con tu contraseña y vincula Google en Cuenta y acceso.",
+        409
+      );
+
+      if (await findAccountByEmail(c.env.DB, email)) {
+        user = await findAccountByGoogleSubject(c.env.DB, identity.subject);
+        if (!user) return existingAccount();
+      } else {
+        try {
+          return await registerAccount(c, {
+            name: identity.name?.trim().slice(0, 120) || email.split("@")[0],
+            email,
+            passwordHash: null,
+            googleSubject: identity.subject,
+            deviceId: typeof deviceId === "string" ? deviceId.trim().slice(0, 256) : "",
+          });
+        } catch (error) {
+          user = await findAccountByGoogleSubject(c.env.DB, identity.subject);
+          if (!user) {
+            if (await findAccountByEmail(c.env.DB, email)) return existingAccount();
+            throw error;
+          }
+        }
+      }
     }
     if (!user.is_active) return jsonError(c, "La cuenta está desactivada.", 403);
 

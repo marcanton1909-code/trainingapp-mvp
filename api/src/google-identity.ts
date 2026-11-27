@@ -17,14 +17,14 @@ export async function verifyGoogleIdentity(token: string, clientId: string, nonc
       (claims.azp !== undefined && claims.azp !== clientId) ||
       claims.nonce !== nonce ||
       typeof sub !== "string" || !sub || sub.length > 255 ||
-      email_verified !== true || typeof email !== "string" || !email ||
+      email_verified !== true || typeof email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 254 ||
       typeof iat !== "number" || !Number.isSafeInteger(iat) ||
       typeof exp !== "number" || !Number.isSafeInteger(exp) ||
       exp <= iat || exp <= Math.floor(Date.now() / 1000)
     ) {
       return null;
     }
-    return { subject: sub, email };
+    return { subject: sub, email, name: typeof claims.name === "string" ? claims.name : null };
   } catch {
     return null;
   }
