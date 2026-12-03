@@ -52,14 +52,16 @@ export function GoogleSignIn({
   apiUrl,
   sessionToken,
   signUp = false,
+  registrationSource,
   getDeviceId,
   onLogin,
 }: {
   apiUrl: string;
   sessionToken?: string;
   signUp?: boolean;
+  registrationSource?: "master50";
   getDeviceId?: () => string;
-  onLogin?: (token: string, trial?: SignupTrial) => Promise<void>;
+  onLogin?: (token: string, trial?: SignupTrial | null) => Promise<void>;
 }) {
   const button = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
@@ -88,7 +90,10 @@ export function GoogleSignIn({
         body: JSON.stringify({
           credential,
           challenge,
-          ...(sessionToken ? { password } : { deviceId: getDeviceId?.() }),
+          ...(sessionToken ? { password } : {
+            registrationSource,
+            deviceId: registrationSource ? undefined : getDeviceId?.(),
+          }),
         }),
         signal,
       });

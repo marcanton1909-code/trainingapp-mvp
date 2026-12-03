@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { verifyGoogleIdentity } from "./google-identity";
+import { parseMaster50Profile, readMaster50Profile, saveMaster50Profile } from "./master50";
 import {
   evaluateGoalFeasibility,
   type FeasibilityResult,
@@ -200,6 +201,7 @@ type AuthRegisterInput = {
   email?: string;
   password?: string;
   deviceId?: string;
+  registrationSource?: unknown;
 };
 
 type AuthLoginInput = {
@@ -6963,6 +6965,7 @@ type Registration = {
   name: string;
   email: string;
   deviceId: string;
+  skipPerformanceTrial?: boolean;
 } & (
   | { passwordHash: string; googleSubject?: never }
   | { passwordHash: null; googleSubject: string }
@@ -6975,21 +6978,21 @@ function findAccountByEmail(db: D1Database, email: string) {
 
 async function registerAccount(c: AuthContext, account: Registration) {
   const { DB: db, SESSION_SECRET: secret } = c.env;
-  const { name, email, passwordHash, deviceId, googleSubject } = account;
+  const { name, email, passwordHash, deviceId, googleSubject, skipPerformanceTrial } = account;
   const ip = c.req.header("cf-connecting-ip") || "";
   const agent = c.req.header("user-agent") || "";
   const token = createSessionToken();
   const [tokenHash, deviceHash, ipHash, agentHash] = await Promise.all([
     sha256Text(`${token}:${secret}`),
-    sha256Text(`trial-device:${deviceId || `${agent}:${ip}`}:${secret}`),
-    ip ? sha256Text(`trial-ip:${ip}:${secret}`) : null,
-    agent ? sha256Text(`trial-ua:${agent}:${secret}`) : null,
+    skipPerformanceTrial ? null : sha256Text(`trial-device:${deviceId || `${agent}:${ip}`}:${secret}`),
+    !skipPerformanceTrial && ip ? sha256Text(`trial-ip:${ip}:${secret}`) : null,
+    !skipPerformanceTrial && agent ? sha256Text(`trial-ua:${agent}:${secret}`) : null,
   ]);
   const campaignFilter = `campaign_code = 'performance_trial_14d_50'
     and is_active = 1
     and (starts_at is null or starts_at <= datetime('now'))
     and (ends_at is null or ends_at > datetime('now'))`;
-  const campaign = await db.prepare(
+  const campaign = skipPerformanceTrial ? null : await db.prepare(
     `select id, plan_code, duration_days from trial_campaigns where ${campaignFilter} limit 1`
   ).first<{ id: string; plan_code: string; duration_days: number }>();
   const trialPlan = campaign?.plan_code || "performance";
@@ -7057,7 +7060,10 @@ async function registerAccount(c: AuthContext, account: Registration) {
         id, user_id, token_hash, expires_at, created_at, revoked_at, user_agent, ip_address
        ) values (?1, ?2, ?3, ?4, ?5, null, ?6, ?7)`
     ).bind(crypto.randomUUID(), id, tokenHash, sessionExpiresAt, now, agent || null, ip || null),
-    db.prepare(
+  );
+
+  if (!skipPerformanceTrial) {
+    statements.push(db.prepare(
       `select case
         when exists (select 1 from user_trials where id = ?1) then 'assigned'
         when exists (select 1 from user_trials where device_hash = ?2) then 'device_already_used'
@@ -7066,10 +7072,14 @@ async function registerAccount(c: AuthContext, account: Registration) {
           where signup_ip_hash = ?3 and created_at >= datetime('now', '-30 days')) >= 3 then 'ip_limit_reached'
         else 'campaign_full'
        end as reason`
-    ).bind(trialId, deviceHash, ipHash, campaign?.id ?? null),
-  );
+    ).bind(trialId, deviceHash, ipHash, campaign?.id ?? null));
+  }
 
   const results = await db.batch<{ reason: string }>(statements);
+  if (skipPerformanceTrial) {
+    return c.json({ ok: true, token, user: { id, email, name }, trial: null });
+  }
+
   const reason = results.at(-1)?.results[0]?.reason || "unavailable";
   return c.json({
     ok: true,
@@ -7106,7 +7116,10 @@ app.post("/api/auth/register", async (c) => {
 
     try {
       const passwordHash = await hashPassword(password);
-      return await registerAccount(c, { name, email, deviceId, passwordHash });
+      return await registerAccount(c, {
+        name, email, deviceId, passwordHash,
+        skipPerformanceTrial: body.registrationSource === "master50",
+      });
     } catch (error) {
       if (await findAccountByEmail(c.env.DB, email)) {
         return jsonError(c, "Ese correo ya está registrado", 409);
@@ -7291,8 +7304,9 @@ app.post("/api/auth/google", async (c) => {
       challenge?: unknown;
       password?: unknown;
       deviceId?: unknown;
+      registrationSource?: unknown;
     }>().catch(() => null);
-    const { credential, challenge, password, deviceId } = body || {};
+    const { credential, challenge, password, deviceId, registrationSource } = body || {};
     if (typeof credential !== "string" || credential.length > 8192 ||
         typeof challenge !== "string" || !/^[a-z0-9_-]{32,128}$/i.test(challenge)) {
       return jsonError(c, "Solicitud de Google inválida.");
@@ -7357,6 +7371,7 @@ app.post("/api/auth/google", async (c) => {
             passwordHash: null,
             googleSubject: identity.subject,
             deviceId: typeof deviceId === "string" ? deviceId.trim().slice(0, 256) : "",
+            skipPerformanceTrial: registrationSource === "master50",
           });
         } catch (error) {
           user = await findAccountByGoogleSubject(c.env.DB, identity.subject);
@@ -7655,6 +7670,35 @@ app.post("/api/plan/feasibility-preview", async (c) => {
   }
 });
 
+
+app.get("/api/master50/profile", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const auth = await requireAuthenticatedUser(c);
+    if (!auth) return jsonError(c, "No autenticado", 401);
+
+    const profile = await readMaster50Profile(c.env.DB, auth.user.id);
+    return c.json({ ok: true, profile });
+  } catch {
+    return jsonError(c, "No se pudo cargar el perfil Master 50+.", 500);
+  }
+});
+
+app.post("/api/master50/profile", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const auth = await requireAuthenticatedUser(c);
+    if (!auth) return jsonError(c, "No autenticado", 401);
+
+    const profile = parseMaster50Profile(await c.req.json().catch(() => null));
+    if (!profile) return jsonError(c, "Revisa el rango de edad, la experiencia, el objetivo y los días disponibles.");
+
+    await saveMaster50Profile(c.env.DB, auth.user.id, profile);
+    return c.json({ ok: true, profile });
+  } catch {
+    return jsonError(c, "No se pudo guardar el perfil Master 50+.", 500);
+  }
+});
 
 // ONBOARDING_V2_GET — read own optional context only.
 app.get("/api/onboarding/context", async (c) => {

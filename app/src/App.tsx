@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { GoogleSignIn, type SignupTrial } from "./GoogleSignIn";
 import { DashboardIcon, type DashboardIconName } from "./DashboardIcon";
+import { Master50Onboarding } from "./Master50Onboarding";
+import {
+  getMaster50Entry, isMaster50Enabled, MASTER50_ONBOARDING_PATH, MASTER50_REGISTER_PATH,
+} from "./master50-routing";
 import "./AthleteDashboard.css";
 import "./PortalViews.css";
 
@@ -15,6 +19,20 @@ const AUTH_TOKEN_KEY = "trainingapp_auth_token";
 const TRIAL_DEVICE_ID_KEY = "trainingapp_trial_device_id";
 const STRAVA_REVIEW_QUERY_PARAM = "strava_review";
 const STRAVA_PUBLIC_VISIBLE = false;
+const MASTER50_ENABLED = isMaster50Enabled(
+  window.location.hostname,
+  import.meta.env.VITE_MASTER50_ENABLED,
+);
+
+function getMaster50AuthTab() {
+  return getMaster50Entry(window.location.pathname, MASTER50_ENABLED);
+}
+
+function replacePortalPath(pathname: string) {
+  const url = new URL(window.location.href);
+  url.pathname = pathname;
+  window.history.replaceState(window.history.state, "", url);
+}
 
 type TabMode =
   | "home"
@@ -23,6 +41,7 @@ type TabMode =
   | "metrics"
   | "membership"
   | "profile"
+  | "master50"
   | "login"
   | "register";
 
@@ -940,7 +959,7 @@ function getFeasibilityStatusLabel(
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabMode>("login");
+  const [activeTab, setActiveTab] = useState<TabMode>(() => getMaster50AuthTab() ?? "login");
   const [authLoading, setAuthLoading] = useState(true);
   const [authToken, setAuthToken] = useState("");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -1504,7 +1523,7 @@ export default function App() {
       setAuthToken(stored);
     } else {
       setAuthLoading(false);
-      setActiveTab("login");
+      setActiveTab(getMaster50AuthTab() ?? "login");
     }
   }, []);
 
@@ -1523,9 +1542,10 @@ export default function App() {
       try {
         setAuthLoading(true);
         await refreshMe(authToken);
-        setActiveTab((prev) =>
-          prev === "login" || prev === "register" ? "home" : prev
-        );
+        setActiveTab((previous) => {
+          if (previous !== "login" && previous !== "register") return previous;
+          return getMaster50AuthTab() ? "master50" : "home";
+        });
       } catch {
         localStorage.removeItem(AUTH_TOKEN_KEY);
         setAuthToken("");
@@ -1533,7 +1553,7 @@ export default function App() {
         setMembership(null);
         setEntitlements(null);
         setStrava({ connected: false, status: "not_connected" });
-        setActiveTab("login");
+        setActiveTab(getMaster50AuthTab() ?? "login");
       } finally {
         setAuthLoading(false);
       }
@@ -1610,7 +1630,8 @@ export default function App() {
       authUser &&
       trialExpired &&
       activeTab !== "membership" &&
-      activeTab !== "profile"
+      activeTab !== "profile" &&
+      activeTab !== "master50"
     ) {
       setActiveTab("membership");
       setResult("Tu prueba gratuita terminó. Suscríbete a Performance para continuar.");
@@ -1618,6 +1639,11 @@ export default function App() {
   }, [authUser?.id, trialExpired, activeTab]);
 
   function goToAthleteTab(tab: AthleteTab) {
+    if (tab === "master50") {
+      replacePortalPath(MASTER50_ONBOARDING_PATH);
+    } else if (getMaster50AuthTab()) {
+      replacePortalPath("/");
+    }
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -1630,6 +1656,9 @@ export default function App() {
   }
 
   function goToAuthTab(tab: "login" | "register") {
+    if (getMaster50AuthTab()) {
+      replacePortalPath(tab === "register" ? MASTER50_REGISTER_PATH : MASTER50_ONBOARDING_PATH);
+    }
     setActiveTab(tab);
 
     window.setTimeout(() => {
@@ -1902,11 +1931,14 @@ async function fetchPlanSilently() {
       .render(ref.current);
   }
 
-  async function finishLogin(token: string, trial?: SignupTrial) {
+  async function finishLogin(token: string, trial?: SignupTrial | null) {
     localStorage.setItem(AUTH_TOKEN_KEY, token);
     setAuthToken(token);
     await refreshMe(token);
-    if (trial?.status === "active") {
+    if (getMaster50AuthTab()) {
+      goToAthleteTab("master50");
+      setResult("");
+    } else if (trial?.status === "active") {
       goToAthleteTab("onboarding");
       setResult(`Prueba Performance activa por ${trial.duration_days || 14} días. Completa tu perfil para generar tu plan.`);
     } else if (trial) {
@@ -1959,7 +1991,9 @@ async function fetchPlanSilently() {
         },
         body: JSON.stringify({
           ...registerForm,
-          deviceId: getOrCreateTrialDeviceId(),
+          ...(getMaster50AuthTab()
+            ? { registrationSource: "master50" }
+            : { deviceId: getOrCreateTrialDeviceId() }),
         }),
       });
 
@@ -1999,6 +2033,7 @@ async function fetchPlanSilently() {
       setStrava({ connected: false, status: "not_connected" });
       setWeeks([]);
       setMetrics(null);
+      if (getMaster50AuthTab()) replacePortalPath(MASTER50_ONBOARDING_PATH);
       setActiveTab("login");
       window.scrollTo({ top: 0, behavior: "instant" });
       setResult("Sesión cerrada.");
@@ -2763,6 +2798,9 @@ async function fetchPlanSilently() {
     );
   }
 
+  const isMaster50Entry = getMaster50AuthTab() !== null;
+  const navTab = activeTab === "master50" ? "profile" : activeTab;
+
   return (
     <div className={`page training-portal ${authUser ? "portal-authenticated" : "portal-public"}`}>
       <style>{styles}</style>
@@ -2784,7 +2822,7 @@ async function fetchPlanSilently() {
 
               <nav className="nav" aria-label="Navegación principal">
                 {ATHLETE_NAV_ITEMS.map(({ tab, label, icon }) => (
-                  <NavButton key={tab} active={activeTab === tab} onClick={() => goToAthleteTab(tab)}>
+                  <NavButton key={tab} active={navTab === tab} onClick={() => goToAthleteTab(tab)}>
                     <DashboardIcon name={icon} />
                     {label}
                   </NavButton>
@@ -2812,11 +2850,18 @@ async function fetchPlanSilently() {
           {!authUser && activeTab === "login" && (
             <AuthCard
               anchorRef={authSectionRef}
-              title="Iniciar sesión"
-              subtitle="Consulta tu plan, tus métricas y tu membresía."
+              title={isMaster50Entry ? "Accede a Master 50+" : "Iniciar sesión"}
+              subtitle={isMaster50Entry
+                ? "Inicia sesión con tu cuenta de trAIning para continuar con tu perfil Master 50+."
+                : "Consulta tu plan, tus métricas y tu membresía."}
             >
               {!loginLoading && (
-                <GoogleSignIn apiUrl={API_URL} getDeviceId={getOrCreateTrialDeviceId} onLogin={finishLogin} />
+                <GoogleSignIn
+                  apiUrl={API_URL}
+                  registrationSource={isMaster50Entry ? "master50" : undefined}
+                  getDeviceId={getOrCreateTrialDeviceId}
+                  onLogin={finishLogin}
+                />
               )}
               <form className="form" onSubmit={handleLogin}>
                 <Field label="Correo">
@@ -2864,13 +2909,16 @@ async function fetchPlanSilently() {
           {!authUser && activeTab === "register" && (
             <AuthCard
               anchorRef={authSectionRef}
-              title="Crear cuenta"
-              subtitle="Crea tu usuario para generar tu plan y activar tu membresía."
+              title={isMaster50Entry ? "Crea tu cuenta para Master 50+" : "Crear cuenta"}
+              subtitle={isMaster50Entry
+                ? "Usa Google o tu correo para comenzar el perfil Master 50+."
+                : "Crea tu usuario para generar tu plan y activar tu membresía."}
             >
               {!registerLoading && (
                 <GoogleSignIn
                   apiUrl={API_URL}
                   signUp
+                  registrationSource={isMaster50Entry ? "master50" : undefined}
                   getDeviceId={getOrCreateTrialDeviceId}
                   onLogin={finishLogin}
                 />
@@ -4449,6 +4497,15 @@ async function fetchPlanSilently() {
             </section>
           )}
 
+          {MASTER50_ENABLED && authUser && authToken && activeTab === "master50" && (
+            <Master50Onboarding
+              key={authUser.id}
+              apiUrl={API_URL}
+              token={authToken}
+              onBack={() => goToAthleteTab("profile")}
+            />
+          )}
+
           {authUser && activeTab === "profile" && (
             <section className="card portal-view portal-profile">
               <Header
@@ -4480,9 +4537,16 @@ async function fetchPlanSilently() {
                     )}
                     <div><dt>Premium</dt><dd>{isProCoach ? "Activo" : "No activo"}</dd></div>
                   </dl>
-                  <button className="ghost-button" type="button" onClick={() => goToAthleteTab("membership")}>
-                    Ver membresía
-                  </button>
+                  <div className="button-row">
+                    <button className="ghost-button" type="button" onClick={() => goToAthleteTab("membership")}>
+                      Ver membresía
+                    </button>
+                    {MASTER50_ENABLED && (
+                      <button className="ghost-button" type="button" onClick={() => goToAthleteTab("master50")}>
+                        Mi perfil Master 50+
+                      </button>
+                    )}
+                  </div>
                 </section>
                 <section className="account-panel" aria-labelledby="account-sign-in">
                   <div className="portal-panel-heading">
@@ -4510,8 +4574,8 @@ async function fetchPlanSilently() {
               key={tab}
               type="button"
               onClick={() => goToAthleteTab(tab)}
-              className={activeTab === tab ? "active" : ""}
-              aria-current={activeTab === tab ? "page" : undefined}
+              className={navTab === tab ? "active" : ""}
+              aria-current={navTab === tab ? "page" : undefined}
             >
               <DashboardIcon name={icon} />
               <span>{mobileLabel || label}</span>
